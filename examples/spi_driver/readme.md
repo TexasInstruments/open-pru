@@ -39,7 +39,7 @@ This project was tested on hardware with these software versions:
 
 | Processor | Hardware   | Software                   |
 | --------- | ---------- | -------------------------- |
-| AM261x    | AM261x LaunchPad | FIXME                 |
+| AM261x    | AM261x LaunchPad | MCU PLUS SDK 11.0.0.29, OpenPRU 2026.02.00, TI PRU CGT 2.3.3, TI ARM Clang 4.0.0 |
 
 ## Driver Overview
 
@@ -59,10 +59,33 @@ Configuration and transfer data are exchanged through PRU0's own data RAM
 | 0x00        | `cfg_mode`             | R5F -> PRU0   | SPI mode, 0-3 (`PRU_SPI_Mode`), read once at startup               |
 | 0x04        | `cfg_bitorder`         | R5F -> PRU0   | 0 = MSB first, 1 = LSB first, read once at startup                 |
 | 0x10        | `cfg_trigger`          | R5F <-> PRU0  | R5F sets to 1 to start a transaction; PRU0 clears to 0 when all 5 transfers complete |
-| 0x3C        | `delay_comp_1`          | R5F <-> PRU0  | PRU cycles to wait for while SCLK is high/low depending on the spi mode  |
-| 0x40        | `delay_comp_2`          | R5F <-> PRU0  | PRU cycles to wait for while SCLK is low/low depending on the spi mode |
+| 0x3C        | `delay_comp_1`          | R5F <-> PRU0  | PRU cycles between shifting edge and sampling edge (valid: 1-65535)  |
+| 0x40        | `delay_comp_2`          | R5F <-> PRU0  | PRU cycles between sampling edge and next shifting edge (valid: 1-65535) — see "Delay compensation limits" below |
 | 0x14 - 0x24 | `cfg_cmd0` .. `cfg_cmd4`     | R5F -> PRU0   | 5 independent 16-bit command words, written before setting `cfg_trigger` |
 | 0x28 - 0x38 | `master_rx5_0` .. `master_rx5_4` | PRU0 -> R5F   | 5 independent 16-bit response words, written after the 5-transfer burst completes |
+
+**Delay compensation limits — per-phase, not a sum.** Two independent constraints apply:
+
+- *Master's legal argument range* (`m_transfer_packet_spi_master_gpo_sclk_drv`): each of
+  d1/d2 must be **1-65535**. Per SPRUIJ2, a register-sourced `LOOP` count uses only the
+  low 16 bits, and a count of 0 jumps directly to the end of the loop (no wrap) — so
+  values above 65535 are silently truncated (65536 would act as 0) and 0 skips the wait.
+  The firmware subtracts 1 from each value to compensate the loop's N+1 cycle count
+  (main.asm), which is why the usable range starts at 1.
+- *Bundled PRU1 slave's timing floor* (`m_transfer_packet_spi_slave_gpi_sclk`, documented
+  as 13 cycles/bit = **6 cycles shifting half + 7 cycles sampling half**): the slave's
+  shifting half (driving SDO) falls inside the master's **d1** window (shifting edge ->
+  sampling edge) and its sampling half inside **d2**. With the master's own per-bit
+  overhead of 4 cycles in the d1 half and 6 in the d2 half (`(4+d1)+(6+d2)` per
+  `spi_master_macros.inc`), that gives **d1 >= 2 and d2 >= 1** as the theoretical minimum
+  (from instruction counts, not hardware). A pair like d1=1, d2=12 sums to 13 but leaves
+  the slave's shifting half uncovered and can corrupt responses — a sum rule is not
+  sufficient. The practical limit is slower: the slave macro header quotes 12.8 MHz at
+  a 3 ns cycle time, about 26 cycles/bit.
+
+SCLK ~= 225 MHz / (10 + d1 + d2). Hardware-validated on AM261x LaunchPad (ICSS_M1,
+225 MHz PRU clock): **d1=8, d2=27 -> ~5 MHz SCLK** (the bundled default in
+`empty_example.c`).
 
 SPI Modes and clock polarity :
 
@@ -80,18 +103,20 @@ typedef enum { PRU_SPI_MSB_FIRST=0, PRU_SPI_LSB_FIRST } PRU_SPI_BitOrder;
 typedef struct {
     PRU_SPI_Mode     mode;
     PRU_SPI_BitOrder bitOrder;
-    uint8_t delay_comp_1;
-    uint8_t delay_comp_2;
+    uint32_t delay_comp_1;
+    uint32_t delay_comp_2;
 } PRU_SPI_Config;
 
-/* Must be called BEFORE PRUICSS_loadFirmware(PRU0) */
-static void PRU_SPI_setConfig(const PRU_SPI_Config *cfg);
+/* Must be called BEFORE PRUICSS_loadFirmware(PRU0). Returns 0 on success,
+ * -1 if delay_comp_1/delay_comp_2 are out of the documented 1-65535 range. */
+static int PRU_SPI_setConfig(const PRU_SPI_Config *cfg);
 
 /* Writes 5 independent 16-bit command words + sets cfg_trigger, polls until
- * PRU0 clears it (5ms timeout) after running all 5 transfers back-to-back
- * under one CS-low assertion, then reads 5 independent response words into
+ * PRU0 clears it (100 ms timeout, sized for the worst-case delay
+ * compensation) after running all 5 transfers back-to-back under one
+ * CS-low assertion, then reads 5 independent response words into
  * responsesOut. commandWords/responsesOut must each point to 5 uint32_t.
- * Returns 0 on timeout. */
+ * Returns 1 on success, 0 on timeout. */
 static int PRU_SPI_runTransaction5(const uint32_t *commandWords, uint32_t *responsesOut);
 ```
 
@@ -146,27 +171,46 @@ all in the 5x burst version, there's nothing to be stale.
 - **Bit order** (MSB first / LSB first) — read once at PRU0 startup
 - **5 command words** (via `PRU_SPI_runTransaction5`, once per burst — not a
   one-time config value like mode/bitOrder)
-- **Delay Compensation 1/2** - read once at PRU0 startup 
+- **Delay Compensation 1/2** - full register (R20/R21), valid 1–65535 (register-sourced `LOOP` count is truncated to its low 16 bits)
 
-**Note** - SCLK frequency depends on delay_comp1(d1), delay_comp2(d2), for this example the SCKL will be **PRU_Freq(225Mhz)/(d1+d2+10) = 225/(10+8+27)Mhz ~ 5Mhz**
+**Note** - PRU clock = 225 MHz (ICSS_M1 SDK default; ICSS_M0 defaults to 200 MHz).
+`PRU_CLK_CYC_PRD_CONST` is set to `5` (ceil of 4.44 ns/cycle). This yields slightly
+fewer cycles than requested, so the waits land slightly *under* the requested
+time, not above it (35 ns -> 7 cycles = ~31 ns effective; 10 ns -> 2 cycles =
+~8.9 ns). SCLK = ~5 MHz for delay_comp_1=8, delay_comp_2=27.
 
-### Fixed at firmware build time (edit `firmware/am261x-lp/icss_m1_pru0_fw/main.asm` and rebuild)
+### Fixed at firmware build time (edit the firmware `main.asm` files and rebuild; pin changes also need `example.syscfg`)
 
-- **Packet size** — fixed at 16 bits (`PACKET_SIZE`). The underlying macros
-  (`spi_master_macros.inc`/`spi_slave_macros.inc`) enforce **1-32 bits** at
-  assemble time (`.if (PACKETSIZE > 32) | (PACKETSIZE < 1) .emsg ...`) since
-  data is shifted through a single 32-bit register — this is a hard ceiling
-  for this bit-bang approach, not just this driver's current choice.
+- **Packet size** — the bundled demo is fixed at **16 bits** end to end, set via
+  `PACKET_SIZE` independently in `firmware/am261x-lp/icss_m1_pru0_fw/main.asm`
+  (master) and `firmware/am261x-lp/icss_m1_pru1_fw/main.asm` (slave); the two must
+  match for a round trip. The **1-32 bit** range applies to the underlying assembly
+  macros (`spi_master_macros.inc`/`spi_slave_macros.inc`), which enforce it at
+  assemble time (`.if (PACKETSIZE > 32) | (PACKETSIZE < 1) .emsg ...`) since data
+  is shifted through a single 32-bit register — that is a hard ceiling of this
+  bit-bang approach, not a range the demo as shipped supports. Changing
+  `PACKET_SIZE` alone does not yield a working demo; the following 16-bit
+  assumptions must change with it:
+  - Host input contract in `mcuplus/empty_example.c`: the `input > 0xFFFFU`
+    rejection, the "16-bit" prompt strings, and the `0x%04X` print format.
+  - PRU1's fixed test patterns `RESP5_0..4` (0x1111..0x5555) in PRU1's
+    `main.asm`, plus the host banner that announces them and the response table
+    in this readme ("PRU1 (slave)" section).
+  - The "16-bit" wording in the DMEM table above and the usage example.
+- **Pin assignments** (`SCLK_PIN`, `SDO_PIN`, `CS_PIN`, `SDI_PIN`) — set
+  independently in each PRU's `main.asm`. Changing a pin also requires updating
+  the PRU-to-SoC GPIO mapping in
+  `mcuplus/am261x-lp/r5fss0-0_freertos/example.syscfg` (`PruGPIO` entries) and
+  the header wiring table below, otherwise the PRU pin won't reach a physical
+  pad.
 
-- **Pin assignments** (`SCLK_PIN`, `SDO_PIN`, `CS_PIN`, `SDI_PIN`)
-
-Both PRU0 (master, via `m_transfer_packet_spi_master_gpo_sclk`) and PRU1
+Both PRU0 (master, via `m_transfer_packet_spi_master_gpo_sclk_drv`) and PRU1
 (slave, via `m_transfer_packet_spi_slave_gpi_sclk`) use the combined
 full-duplex transfer macro, called 5 times per burst with no gap in between
 — see "PRU1 (slave)" below for the fixed responses PRU1 sends back.
 
 Mode, bit order and delay compensation can be selected at runtime because the underlying macro
-(`m_transfer_packet_spi_master_gpo_sclk`) internally uses assembler directives
+(`m_transfer_packet_spi_master_gpo_sclk_drv`) internally uses assembler directives
 (`.if $symcmp(...)`) that only resolve against string literals at assemble
 time — a runtime register value can't be passed in directly. The workaround
 is an 8-way branch table: all 8 MODE x bit-order combinations are pre-assembled
@@ -176,8 +220,8 @@ the matching block. Packet size are not part of this table (would
 require a much larger branch table) and remain compile-time constants for this
 prototype.
 
-**NOTE: Please refer to `open-pru\examples\spi_driver\firmware\am261x-lp\spi_master_macros.inc` for more details and implementation of the SPI macros used**
-
+**NOTE**
+- Please refer to `open-pru\source\firmware\common\spi_master_macros.inc` for more details and implementation of the SPI macros used**
 **PRU0 accesses its own DMEM0 via the constant table (`c24`, `lbco`/`sbco`)**,
 whose default block index is already correctly pre-configured on this
 hardware — no `PRUICSS_setConstantTblEntry` call is required. The R5F accesses
@@ -212,6 +256,18 @@ call to match — PRU0 already supports all 8 combinations at runtime (see
 PRU1 uses `m_transfer_packet_spi_slave_gpi_sclk` — the **combined**
 full-duplex slave macro, which sends and samples every bit concurrently
 within one CS-low burst.
+
+**Known limitation — PRU1 mid-word hang:** PRU1 polls CS only between
+words (before each 16-bit transfer); the slave edge-wait macros
+(`m_wait_high_pulse` / `m_wait_low_pulse` in `icss_pin_macros.inc`) have no
+CS test and no bound, so a missing or extra SCLK edge mid-word leaves PRU1
+stuck inside a transfer until it is reloaded. The host-side trigger-poll
+timeout will not catch this: PRU0's master macro never waits on PRU1, so
+`cfg_trigger` clears normally and no reload is triggered. Later bursts can
+stay offset and return wrong words with no error reported. Recovery requires
+reloading PRU1 (and re-syncing with PRU0). The macro fix is
+tracked as a separate issue since `spi_slave_macros.inc` is shared by all
+consumers: https://github.com/TexasInstruments/open-pru/issues/196
 
 **Confirmed MODE3 behavior on this driver** (from `spi_master_macros.inc`'s
 own CPOL/CPHA table): SCLK idles **high**; data is **sampled** (received) on
