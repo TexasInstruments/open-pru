@@ -99,7 +99,7 @@ For more information about the PRU features on each processor, refer to app note
 | logic_scope                     | Y      | Yport  | Yport   | Yport  | Yport | Yport |
 | pru_eqep                        | Y      | Yport  | Yport   | Yport  |  N-sw | Yport |
 | pru_emif                        | Y      | Yport  | Yport   | Yport  | N-sw  | Yport |
-| pru_i2c                         | FIXME  | Y      | FIXME   | Yport  | FIXME | FIXME | <!-- FIXME: not yet checked -->
+| pru_i2c                         | Yport  | Y      | Yport   | Yport  | N-sw  | Yport |
 | pru_i2s                         | Yport  | Y      | Yport   | Y      | N-sw  | Yport |
 | spi_loopback                    | Y      | Yport  | Yport   | Yport  | N-sw  | Yport |
 | fir                             | Y      | Yport  | Yport   | Yport  | Yport | Yport |

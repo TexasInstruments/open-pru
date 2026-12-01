@@ -44,7 +44,7 @@ PRU firmware has run on an LP-AM263 (AM263x) board, see below.
  Build: R5F compiler        | ti-cgt-armllvm 4.0.4.LTS
  Build: SysConfig           | 1.26.0
  Hardware run (AM261x-LP)   | not done
- Hardware run (LP-AM263)    | PRU1 firmware, AM263x MCU+ SDK 26.01.00.08, ti-cgt-armllvm 4.0.4.LTS, SysConfig 1.28. Board revision FIXME (not recorded)
+ Hardware run (LP-AM263)    | PRU1 firmware, AM263x MCU+ SDK 26.01.00.08, ti-cgt-armllvm 4.0.4.LTS, SysConfig 1.28
 
 LP-AM263 run: the PRU firmware at commit 8f4c1c2c ran at 100 kHz and at the
 "400 kHz" setting (367.6 kHz with the 200 MHz IEP clock and the 0.68 us tick
