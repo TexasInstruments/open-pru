@@ -188,9 +188,10 @@ IEP_INTC_CLEAR?:
 ;      R10..R19 (context: loaded from the bank, then written back to it)
 ;      plus whatever the called state writes: states use TEMP_REG1..8 and
 ;      R27..R29 as scratch, update the context registers, and update R23 (the
-;      GPIO_OUT_CTRL shadow) through the open-drain pin macros. R20..R22
-;      (scheduler: compare value, frequency word) and R26 (GPIO_OUT_CTRL
-;      address) are not written by the states.
+;      GPIO_OUT_CTRL shadow) through the open-drain pin macros. The
+;      SETUP_I2C_SCL_SDA_HIGH state also loads R26 (GPIO_OUT_CTRL address) and
+;      clears the SCL and SDA bits of R30. R20..R22 (scheduler: compare value,
+;      frequency word) are not written by the states.
 ;
 ;************************************************************************************
 I2C_WAVE_FUNCTION0    .macro
@@ -418,13 +419,23 @@ COPY_LOCAL_TO_GLOBAL_STATE    .macro
 ;   PEAK cycles:
 ;       
 ;   Pseudo code:
-;       
+;       command word (R10 + ICSS_I2C_COMMAND_OFFSET + 2) = 0
+;       DMEM0[ICSS_I2C_CONFIG_MEMORY + IRQ_COMMON_REGISTER_OFFSET + R14.b3] = 1
+;       next state = arg1; return to the scheduler
 ;
 ;   Parameters:
-;      None: 
+;      arg1 - required, the state to run on the next tick
 ;
 ;   Returns:
 ;      None
+;
+;   Registers modified:
+;      TEMP_REG4.w0, TEMP_REG5.w0 (scratch)
+;      R13.w0 (next state)
+;
+;   Registers read:
+;      R10 (instance memory base), R14.b3 (instance id),
+;      TEMP_REG3.w0 (scheduler return address)
 ;
 ;************************************************************************************
 RAISE_INTERRUPT_MEM_FOR_HOST    .macro    arg1
@@ -458,6 +469,13 @@ RAISE_INTERRUPT_MEM_FOR_HOST    .macro    arg1
 ;   Returns:
 ;      None
 ;
+;   Registers modified:
+;      TEMP_REG5.w0, TEMP_REG6 (scratch)
+;      R13.w0 (next state)
+;
+;   Registers read:
+;      TEMP_REG3.w0 (scheduler return address)
+;
 ;************************************************************************************
 RAISE_INTERRUPT_FOR_HOST    .macro    arg1
     LDI     TEMP_REG5.w0, ICSS_INTC_SRSR1
@@ -475,7 +493,8 @@ RAISE_INTERRUPT_FOR_HOST    .macro    arg1
 ;
 ;   Macro: CHECK_INTERRUPT_RECEIVED
 ;
-;   raise the interrupt memory for telling host which instance raise the interrupt.
+;   check whether the host has acknowledged this instance's interrupt, that is,
+;   cleared its byte of the shared IRQ word.
 ;   
 ;   PEAK cycles:
 ;       
@@ -488,6 +507,13 @@ RAISE_INTERRUPT_FOR_HOST    .macro    arg1
 ;
 ;   Returns:
 ;      None
+;
+;   Registers modified:
+;      TEMP_REG4.b0, TEMP_REG5.w0 (scratch)
+;      R13.w0 (next state)
+;
+;   Registers read:
+;      R14.b3 (instance id), TEMP_REG3.w0 (scheduler return address)
 ;
 ;************************************************************************************
 CHECK_INTERRUPT_RECEIVED    .macro    arg1, arg2
@@ -770,6 +796,13 @@ tx_data_ack_not_recieved?:
 ;      None
 ;   Returns:
 ;      None
+;
+;   Registers modified:
+;      TEMP_REG1, TEMP_REG2 (scratch)
+;      IEP_COUNTER_NEXT_VAL1, IEP_COUNTER_NEXT_VAL2 (first compare value)
+;
+;   Registers read:
+;      I2C_GLOBAL_FREQ_REG.w2 (IEP compare increment)
 ;
 ;************************************************************************************
 
