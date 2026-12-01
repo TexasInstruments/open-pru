@@ -34,15 +34,35 @@ build infrastructure for this project; building for any other device prints
 
 # Validated HW & SW
 
-This example has **not been validated on hardware**. It has only been built.
+The AM261x-LP build in this project has **not been run on an AM261x-LP**. The
+PRU firmware has run on an LP-AM263 (AM263x) board, see below.
 
  Item                       | Version
  ---------------------------|-----------
- Build: MCU+ SDK            | AM261x MCU+ SDK 10.02.00.15 (the version used by the OpenPRU CI)
+ Build: MCU+ SDK            | AM261x MCU+ SDK 11.00.00.29
  Build: PRU compiler        | ti-cgt-pru 2.3.3
- Build: R5F compiler        | ti-cgt-armllvm 4.0.3.LTS
- Build: SysConfig           | 1.26.2
- Hardware run               | not done (no board revision, I2C target or scope capture to report)
+ Build: R5F compiler        | ti-cgt-armllvm 4.0.4.LTS
+ Build: SysConfig           | 1.26.0
+ Hardware run (AM261x-LP)   | not done
+ Hardware run (LP-AM263)    | PRU1 firmware, AM263x MCU+ SDK 26.01.00.08, ti-cgt-armllvm 4.0.4.LTS, SysConfig 1.28. Board revision FIXME (not recorded)
+
+LP-AM263 run: the PRU firmware at commit 8f4c1c2c ran at 100 kHz and at the
+"400 kHz" setting (367.6 kHz with the 200 MHz IEP clock and the 0.68 us tick
+floor). It passed these tests against the on-board CAT23M01 EEPROM and TPIC2810
+LED driver, with the MCU I2C1 controller reading back every PRU transfer:
+
+* address probe: ACK at 0x61/0x52/0x53, NACK at 0x10/0x21
+* a 16-byte EEPROM read that matches the MCU I2C1 read
+* TPIC2810 register writes, read back by the MCU
+* an 8-byte EEPROM write and restore, each read back by the MCU
+
+Later commits only add the selector-to-increment fallback, which the R5F
+application does not use because it always writes the IEP increment.
+
+The only firmware change for that board was the AM263x `ICSSM_PRUx_GPIO_OUT_CTRL`
+addresses (MSS_CTRL `0x50D00824`/`0x50D00828`). That change and the AM263x
+projects are not part of this project yet. No waveforms were captured, and only
+one PRU instance ran at a time.
 
 # How it works
 
@@ -192,7 +212,7 @@ specific steps are:
    firmware is built first, the R5F build includes the generated
    `pru1_load_bin.h`. The R5F image is
    `mcuplus/am261x-lp/r5fss0-0_nortos/ti-arm-clang/pru_i2c.release.out`
-   (`.mcelf` and `.appimage` are generated next to it). With CCS, import the
+   (the `.mcelf` boot image is generated next to it). With CCS, import the
    PRU0/PRU1 firmware projects and the R5F project from `examples/pru_i2c`,
    build the PRU projects first.
 3. **Run on the R5F core** (r5fss0-0) and open the UART0 console (the log
@@ -244,7 +264,8 @@ was not accepted.
   that define instead (`PRU_I2C_IEP_INCREMENT`). The tick is the larger of
   1/(4 x `PRU_I2C_BUS_HZ`) and 0.68 us, so that SCL low meets the Fast-mode
   minimum of 1.3 us. At 250 MHz and 400 kHz that is 170 IEP clocks per tick,
-  about 368 kHz. Not yet measured on a board.
+  about 368 kHz. The same floor gave 367.6 kHz on an LP-AM263 (200 MHz IEP
+  clock), computed from the IEP settings, not measured with a scope.
 * The example polls the IRQ flag instead of using the PRU interrupt.
 * The example is built for NORTOS on the r5fss0-0 core of the AM261x-LP only.
-* Build-tested only, see "Validated HW & SW".
+* Not yet run on an AM261x-LP, see "Validated HW & SW".
