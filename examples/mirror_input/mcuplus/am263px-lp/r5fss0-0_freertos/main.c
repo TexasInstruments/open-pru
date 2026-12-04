@@ -45,11 +45,11 @@ StackType_t gMainTaskStack[MAIN_TASK_SIZE] __attribute__((aligned(32)));
 StaticTask_t gMainTaskObj;
 TaskHandle_t gMainTask;
 
-void empty_example_main(void *args);
+void mirror_input_example_main(void *args);
 
 void freertos_main(void *args)
 {
-    empty_example_main(NULL);
+    mirror_input_example_main(NULL);
 
     vTaskDelete(NULL);
 }

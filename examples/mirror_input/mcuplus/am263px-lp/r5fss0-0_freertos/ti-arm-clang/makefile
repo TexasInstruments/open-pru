@@ -47,7 +47,7 @@ endif
 
 FILES_common := \
 	main.c \
-	empty_example.c \
+	mirror_input_example.c \
 	ti_drivers_config.c \
 	ti_drivers_open_close.c \
 	ti_board_config.c \

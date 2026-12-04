@@ -38,13 +38,6 @@
 #include <drivers/pruicss.h>
 
 #include <pru0_load_bin.h>
-// #include <pru1_load_bin.h>
-#if defined(SOC_AM64X) || defined(SOC_AM243X)
-#include <rtupru0_load_bin.h>
-#include <rtupru1_load_bin.h>
-#include <txpru0_load_bin.h>
-#include <txpru1_load_bin.h>
-#endif
 
 
 
@@ -58,7 +51,7 @@
 PRUICSS_Handle gPruIcss0Handle;
 
 
-void empty_example_main(void *args)
+void mirror_input_example_main(void *args)
 {
      Drivers_open(); // check return status
 
