@@ -74,8 +74,6 @@
         <pathVariable name="OPEN_PRU_PATH" path="${COM_TI_OPEN_PRU_INSTALL_DIR}" scope="project" />
         <file path="../../../main.asm" openOnCreation="false" excludeFromBuild="false" action="copy">
         </file>
-        <file path="../../../pru0_load_bin.h" openOnCreation="false" excludeFromBuild="false" action="copy">
-        </file>
         <file path="./linker.cmd" openOnCreation="false" excludeFromBuild="false" action="copy">
         </file>
     </project>
