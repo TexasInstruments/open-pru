@@ -4,7 +4,7 @@
 ;***************************************************************************************
 ;   File:     main.asm
 ;
-;   Brief:    Empty example assembly file (asm) with halt instruction
+;   Brief:    mirror_input example assembly file (asm) that mirrors input signals to output pins
 ;
 ;   Steps to build :
 ;
@@ -37,6 +37,7 @@ ICL_SIGNAL     .set    1   ;ICL signal comes to GPI1
 main:
     ; check GPI00 and set/clear GPO1 based on it 
     ; EPWM signal is coming on GPI2
+    ; clear r30 also so PRU0 GPO0 always starts at low 
     zero &r0,124
 high_pulse:
     ; when EPWM becomes high, copy input -> output 
