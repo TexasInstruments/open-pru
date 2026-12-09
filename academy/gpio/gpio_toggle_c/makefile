@@ -5,7 +5,7 @@ include ../../../imports.mak
 #######################
 
 PROJECT_NAME := gpio_toggle_c
-SUPPORTED_PROCESSORS := am64x am243x
+SUPPORTED_PROCESSORS := am62x am64x am243x
 # Does the PRU code have dependencies outside of the open-pru repo?
 PRU_DEPENDENCIES :=
 # Use NON_PRU_DEPENDENCIES to select which makefiles to call for non-PRU cores
@@ -93,6 +93,11 @@ pre_build_message:
 
 # provide target definitions for each supported processor
 # PRU firmware should be built before any RTOS code that includes it
+
+am62x:
+# am62x-pocketbeagle2
+	$(MAKE) -C firmware/am62x-pocketbeagle2/pruss0_pru0_fw/ti-pru-cgt $(ARGUMENTS_PRU)
+	$(MAKE) -C firmware/am62x-pocketbeagle2/pruss0_pru1_fw/ti-pru-cgt $(ARGUMENTS_PRU)
 
 am64x:
 # am64x-evm
