@@ -115,7 +115,15 @@ delay_loop1:
     ;   2. Set or clear one bit:  set r30, r30, 4  (pin high)
     ;                             clr r30, r30, 4  (pin low)
     ;      Only bit 4 changes. Every other bit of R30 keeps its value.
-    ;   3. Toggle (XOR):  xor r30, r30, 0x10
+    ;   3. Set or clear multiple bits:
+    ;      OR sets every bit that is 1 in the mask and leaves the others:
+    ;        or  r30, r30, 0x11     ; set bits 4 and 0 (pins high)
+    ;      AND clears every bit that is 0 in the mask and leaves the others.
+    ;      To clear bits 4 and 0 and keep the other 30 bits, use a
+    ;      32-bit mask in a register:
+    ;        ldi32 r1, 0xFFFFFFEE   ; mask: bits 4 and 0 are 0, rest are 1
+    ;        and   r30, r30, r1     ; clear bits 4 and 0 (pins low)
+    ;   4. Toggle (XOR):  xor r30, r30, 0x10
     ;      Flips bit 4, whatever its current level is, and leaves every
     ;      other bit alone. The immediate can only be 0 to 255 (bits
     ;      7:0). To flip a higher bit, put the mask in a register:
