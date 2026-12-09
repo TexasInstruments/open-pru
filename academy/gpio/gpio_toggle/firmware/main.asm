@@ -84,9 +84,10 @@ init:
 ;   ldi r30.b0, 0x00 ............... 1
 ;   qba main_loop .................. 1
 ;
-;   DELAY_COUNT = 100000 gives 400007 cycles. At a 200 MHz PRU clock
-;   (5 ns per cycle) that is about 2.0 ms, so the pin is a ~500 Hz
-;   square wave with ~50% duty cycle (about 1 ms high, 1 ms low).
+;   DELAY_COUNT = 100000 gives 400007 cycles. The pin is a square wave
+;   with ~50% duty cycle and a frequency of (PRU clock) / 400007.
+;   For example, 200 MHz gives ~500 Hz (1 ms high, 1 ms low) and
+;   250 MHz gives ~625 Hz (0.8 ms high, 0.8 ms low).
 ;
 ;   Hand-counted from the instruction listing (dispru). The one-time
 ;   "zero" and "ldi r30, 0" in init are not counted. The loop counts are
