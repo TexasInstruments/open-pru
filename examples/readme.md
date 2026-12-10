@@ -57,7 +57,7 @@ fir
 multicore_scheduler
 * Makes use of IEP timer along with Task Managers in 6 cores to schedule tasks in 6 cores back to back with no delay in between.
 
-benchmarking/iep_dgio
+benchmarking/iep_edio
 * FIXME: project description not yet provided. Confirm purpose with the author.
 
 ## Supported processors per-project
@@ -102,5 +102,5 @@ For more information about the PRU features on each processor, refer to app note
 | spi_loopback                    | Y      | Yport  | Yport   | Yport  | N-sw  | Yport |
 | fir                             | Y      | Yport  | Yport   | Yport  | Yport | Yport |
 | multicore_scheduler             | Y      | Npru   | Npru    | Npru   | Npru  | Yport |
-| benchmarking/iep_dgio           | Y      | Yport  | Yport   | Yport  | Yport | Y     |
+| benchmarking/iep_edio           | Y      | Yport  | Yport   | Yport  | Yport | Y     |
 

@@ -2,12 +2,12 @@ export OPEN_PRU_PATH?=$(abspath ../../../../../../..)
 include $(OPEN_PRU_PATH)/imports.mak
 
 # Define build outputs
-OUTPUT_NAME := iep_dgio_am263px-cc_icss_m0_pru0_fw
+OUTPUT_NAME := iep_edio_am263px-cc_icss_m0_pru0_fw
 
 # MCU+ projects: rename & move hex array output
 MCU_HEX_NAME := pru0_load_bin.h
 HEX_ARRAY_PREFIX := PRU0Firmware
-MCU_HEX_PATH := $(OPEN_PRU_PATH)/examples/benchmarking/iep_dgio/firmware/am263px-cc/$(MCU_HEX_NAME)
+MCU_HEX_PATH := $(OPEN_PRU_PATH)/examples/benchmarking/iep_edio/firmware/am263px-cc/$(MCU_HEX_NAME)
 
 # which directories to search for assembly & C source files?
 FILES_PATH := .. ../../.. .

@@ -45,11 +45,11 @@ StackType_t gMainTaskStack[MAIN_TASK_SIZE] __attribute__((aligned(32)));
 StaticTask_t gMainTaskObj;
 TaskHandle_t gMainTask;
 
-void iep_dgio_example_main(void *args);
+void iep_edio_example_main(void *args);
 
 void freertos_main(void *args)
 {
-    iep_dgio_example_main(NULL);
+    iep_edio_example_main(NULL);
 
     vTaskDelete(NULL);
 }

@@ -11,8 +11,8 @@
     </applicability>
 
     <project
-        title="IEP DGIO"
-        name = "iep_dgio_am62x-sk_pruss0_pru1_fw_ti-pru-cgt"
+        title="IEP EDIO"
+        name = "iep_edio_am62x-sk_pruss0_pru1_fw_ti-pru-cgt"
         products="com.ti.OPEN_PRU"
         configurations="
             Debug,
@@ -42,7 +42,7 @@
             -O2
         "
         linkerBuildOptions="
-            -m=iep_dgio.${ConfigName}.map
+            -m=iep_edio.${ConfigName}.map
             --disable_auto_rts
             --entry_point=main
             --diag_suppress=10063-D
@@ -54,7 +54,7 @@
 
         postBuildStep=""
 
-        description="An IEP DGIO FW project">
+        description="An IEP EDIO FW project">
 
         <configuration name="Debug"
             compilerBuildOptions="

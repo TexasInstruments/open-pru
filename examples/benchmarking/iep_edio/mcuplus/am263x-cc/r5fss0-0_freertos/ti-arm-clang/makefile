@@ -25,20 +25,20 @@ endif
 PROFILE?=release
 ConfigName:=$(PROFILE)
 
-OUTNAME:=iep_dgio.$(PROFILE).out
+OUTNAME:=iep_edio.$(PROFILE).out
 
 BOOTIMAGE_PATH=$(abspath .)
 oeconfig?=None
-BOOTIMAGE_NAME:=iep_dgio.$(PROFILE).appimage
-BOOTIMAGE_NAME_XIP:=iep_dgio.$(PROFILE).appimage_xip
-BOOTIMAGE_NAME_SIGNED:=iep_dgio.$(PROFILE).appimage.signed
-BOOTIMAGE_NAME_MCELF:=iep_dgio.$(PROFILE).mcelf
-BOOTIMAGE_NAME_MCELF_HS:=iep_dgio.$(PROFILE).mcelf.hs
-BOOTIMAGE_RPRC_NAME:=iep_dgio.$(PROFILE).rprc
-BOOTIMAGE_RPRC_NAME_XIP:=iep_dgio.$(PROFILE).rprc_xip
-BOOTIMAGE_RPRC_NAME_TMP:=iep_dgio.$(PROFILE).rprc_tmp
-BOOTIMAGE_NAME_HS:=iep_dgio.$(PROFILE).appimage.hs
-BOOTIMAGE_NAME_HS_FS:=iep_dgio.$(PROFILE).appimage.hs_fs
+BOOTIMAGE_NAME:=iep_edio.$(PROFILE).appimage
+BOOTIMAGE_NAME_XIP:=iep_edio.$(PROFILE).appimage_xip
+BOOTIMAGE_NAME_SIGNED:=iep_edio.$(PROFILE).appimage.signed
+BOOTIMAGE_NAME_MCELF:=iep_edio.$(PROFILE).mcelf
+BOOTIMAGE_NAME_MCELF_HS:=iep_edio.$(PROFILE).mcelf.hs
+BOOTIMAGE_RPRC_NAME:=iep_edio.$(PROFILE).rprc
+BOOTIMAGE_RPRC_NAME_XIP:=iep_edio.$(PROFILE).rprc_xip
+BOOTIMAGE_RPRC_NAME_TMP:=iep_edio.$(PROFILE).rprc_tmp
+BOOTIMAGE_NAME_HS:=iep_edio.$(PROFILE).appimage.hs
+BOOTIMAGE_NAME_HS_FS:=iep_edio.$(PROFILE).appimage.hs_fs
 TARGETS := $(BOOTIMAGE_NAME_MCELF)
 
 ifeq ($(DEVICE_TYPE), HS)
@@ -47,7 +47,7 @@ endif
 
 FILES_common := \
 	main.c \
-	iep_dgio_example.c \
+	iep_edio_example.c \
 	ti_drivers_config.c \
 	ti_drivers_open_close.c \
 	ti_board_config.c \
@@ -69,7 +69,7 @@ INCLUDES_common := \
 	-I${MCU_PLUS_SDK_PATH}/source/kernel/freertos/portable/TI_ARM_CLANG/ARM_CR5F \
 	-I${MCU_PLUS_SDK_PATH}/source/kernel/freertos/config/am263x/r5f \
 	-I${MCU_PLUS_SDK_PATH}/source/pru_io/driver \
-	-I${OPEN_PRU_PATH}/examples/benchmarking/iep_dgio/firmware/am263x-cc \
+	-I${OPEN_PRU_PATH}/examples/benchmarking/iep_edio/firmware/am263x-cc \
 	-Igenerated \
 
 DEFINES_common := \
@@ -215,7 +215,7 @@ clean:
 	$(RMDIR) generated/
 
 scrub:
-	@echo  Scrubing: am263x:r5fss0-0:freertos:ti-arm-clang iep_dgio ...
+	@echo  Scrubing: am263x:r5fss0-0:freertos:ti-arm-clang iep_edio ...
 	$(RMDIR) obj
 ifeq ($(OS),Windows_NT)
 	$(RM) \*.out
@@ -341,12 +341,12 @@ endif
 
 .PHONY: coverage
 coverage:
-	@echo Creating Coverage Report for iep_dgio.$(PROFILE) ...
+	@echo Creating Coverage Report for iep_edio.$(PROFILE) ...
 	$(MKDIR) coverage
-	$(PROFDATA) merge -sparse -obj-file=$(OUTNAME) $(OUTNAME).cnt -o iep_dgio.$(PROFILE).profdata
-	$(COV) show --format=html --show-expansions --show-instantiations --show-branches=count --object=$(OUTNAME) -instr-profile=iep_dgio.$(PROFILE).profdata --output-dir=$(COVERAGE_PATH)/coverage --ignore-filename-regex=build_jenkins
-	$(COV) export --format=text --object=$(OUTNAME) --instr-profile=iep_dgio.$(PROFILE).profdata > coverage/iep_dgio.$(PROFILE).profdata.json
-	node $(MCU_PLUS_SDK_PATH)/tools/smart_placement/clang_coverage_analyse.js --input=coverage/iep_dgio.$(PROFILE).profdata.json --output-json=coverage/iep_dgio.$(PROFILE).analysis.json --output=../iep_dgio.annotations.$(PROFILE).S --top-function-count=500
+	$(PROFDATA) merge -sparse -obj-file=$(OUTNAME) $(OUTNAME).cnt -o iep_edio.$(PROFILE).profdata
+	$(COV) show --format=html --show-expansions --show-instantiations --show-branches=count --object=$(OUTNAME) -instr-profile=iep_edio.$(PROFILE).profdata --output-dir=$(COVERAGE_PATH)/coverage --ignore-filename-regex=build_jenkins
+	$(COV) export --format=text --object=$(OUTNAME) --instr-profile=iep_edio.$(PROFILE).profdata > coverage/iep_edio.$(PROFILE).profdata.json
+	node $(MCU_PLUS_SDK_PATH)/tools/smart_placement/clang_coverage_analyse.js --input=coverage/iep_edio.$(PROFILE).profdata.json --output-json=coverage/iep_edio.$(PROFILE).analysis.json --output=../iep_edio.annotations.$(PROFILE).S --top-function-count=500
 	@echo Coverage Report Generated at $(COVERAGE_PATH)/coverage folder !!!
 
 -include $(addprefix $(OBJDIR)/, $(DEPS))
