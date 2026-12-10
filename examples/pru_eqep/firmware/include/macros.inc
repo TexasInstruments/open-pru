@@ -58,3 +58,18 @@ QPOSMAX .set 3999
 
 ; set below to 1 to enable the firmware pulse loss detection 
 PULSE_LOSS_DETECTION   .set    0
+
+; set below to 1 to enable Z (index) pulse support. When enabled, the first A/B
+; edge seen while Z is high becomes the "first index marker": its A/B transition
+; is remembered (direction-normalised) and on every later revolution QPOS is
+; reset on that same physical transition (0 forward, QPOSMAX reverse) while Z is
+; high. QPOS is latched to Z_LATCH and Z_FLAG is set at each marker; PCEF is set
+; if a later marker does not occur at the expected count. Z-only edges no longer
+; touch QPOS / LAST_DIR / phase error count. When 0 (default) the build is
+; identical to the non-Z firmware.
+Z_PULSE_ENABLE         .set    0
+
+; Z (index) polarity, only used when Z_PULSE_ENABLE is 1.
+;   0 = Z idles low and pulses high at the index (index marker window = Z high)
+;   1 = Z idles high and pulses low at the index (index marker window = Z low)
+Z_ACTIVE_LOW           .set    1

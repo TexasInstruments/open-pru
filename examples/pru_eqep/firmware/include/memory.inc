@@ -48,6 +48,10 @@
     .asg   r26.b1, qpos_update      ; 2-> QPOS--, 1-> QPOS++, 0-> no change
     .asg   r27,    QPOS             ; Position counter
     .asg   r28,    DMEM0            ; Data memory pointer
+    .asg   r2.b0,  z_locked         ; Z_PULSE_ENABLE: 1 once the first index marker transition is locked
+    .asg   r2.b1,  z_marker_fwd     ; Z_PULSE_ENABLE: locked marker transition (+0xF0 LUT offset) seen when moving forward
+    .asg   r2.b2,  z_marker_rev     ; Z_PULSE_ENABLE: same physical transition traversed in reverse (nibble-swapped)
+    .asg   r2.b3,  z_real_edge      ; Z_PULSE_ENABLE: nonzero if A or B (not just Z) changed on this pass
 
 ; Define cur_sample based on core type
     .if $isdefed("RTU_PRU0") | $isdefed("RTU_PRU1")
@@ -90,6 +94,10 @@ WRITE_PTR_OFFSET    .set    0x0
 PHASE_ERR_CNT_OFFSET .set   0x34
 LAST_DIR_OFFSET     .set    0x64
 PULSE_LOSS_OFFSET   .set    0x7C
+Z_LATCH_OFFSET      .set    0x94
+Z_FLAG_OFFSET       .set    0xAC
+PCEF_OFFSET         .set    0xC4
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; PRU0 Configuration (GPIs 8-15)
@@ -106,6 +114,10 @@ WRITE_PTR_OFFSET    .set    0x4
 PHASE_ERR_CNT_OFFSET .set   0x38
 LAST_DIR_OFFSET     .set    0x68
 PULSE_LOSS_OFFSET   .set    0x80
+Z_LATCH_OFFSET      .set    0x98
+Z_FLAG_OFFSET       .set    0xB0
+PCEF_OFFSET         .set    0xC8
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; TX_PRU0 Configuration (GPIs 16-19)
@@ -122,6 +134,10 @@ WRITE_PTR_OFFSET    .set    0x8
 PHASE_ERR_CNT_OFFSET .set   0x3C
 LAST_DIR_OFFSET     .set    0x6C
 PULSE_LOSS_OFFSET   .set    0x84
+Z_LATCH_OFFSET      .set    0x9C
+Z_FLAG_OFFSET       .set    0xB4
+PCEF_OFFSET         .set    0xCC
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; RTU_PRU1 Configuration (GPIs 0-7)
@@ -138,6 +154,10 @@ WRITE_PTR_OFFSET    .set    0xC
 PHASE_ERR_CNT_OFFSET .set   0x40
 LAST_DIR_OFFSET     .set    0x70
 PULSE_LOSS_OFFSET   .set    0x88
+Z_LATCH_OFFSET      .set    0xA0
+Z_FLAG_OFFSET       .set    0xB8
+PCEF_OFFSET         .set    0xD0
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; PRU1 Configuration (GPIs 8-15)
@@ -154,6 +174,10 @@ WRITE_PTR_OFFSET    .set    0x10
 PHASE_ERR_CNT_OFFSET .set   0x44
 LAST_DIR_OFFSET     .set    0x74
 PULSE_LOSS_OFFSET   .set    0x8C
+Z_LATCH_OFFSET      .set    0xA4
+Z_FLAG_OFFSET       .set    0xBC
+PCEF_OFFSET         .set    0xD4
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; TX_PRU1 Configuration (GPIs 16-19)
@@ -171,6 +195,10 @@ WRITE_PTR_OFFSET    .set    0x14
 PHASE_ERR_CNT_OFFSET .set   0x48
 LAST_DIR_OFFSET     .set    0x78
 PULSE_LOSS_OFFSET   .set    0x90
+Z_LATCH_OFFSET      .set    0xA8
+Z_FLAG_OFFSET       .set    0xC0
+PCEF_OFFSET         .set    0xD8
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ;--------------------------------------------------------------------------;
