@@ -154,6 +154,15 @@ typedef struct ABZ_Config_s {
     uint32_t pulse_loss_count;
     uint32_t pulse_loss_count_last_seen;
     uint32_t pulse_loss_flag;
+
+    /* Z (index) pulse fields: latched QPOS at marker, marker event count,
+       and PCEF (expected-count-error flag, sticky in firmware) */
+    uint32_t *z_latch_base;
+    uint8_t *z_flag_base;
+    uint8_t *pcef_base;
+    uint32_t z_latch;
+    uint32_t z_event_count;
+    uint8_t pcef_flag;
 } ABZ_Config;
 
 

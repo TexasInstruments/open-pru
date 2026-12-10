@@ -22,6 +22,7 @@ The PRU eQEP implementation has been bench-validated against a real hardware eQE
 | Speed calculation | Swept across 1 kHz – 500 kHz — see "Parameter Ranges Tested" below |
 | `QPOS` wraparound | Bench Tested with `QPOSMAX` = 3999: `QPOS` wraps correctly from 3999 to 0 in the forward direction and from 0 to 3999 in the reverse direction |
 | Pulse-loss detection | **Not bench-tested** — a real pulse-loss condition was hard to produce on hardware. Verified in the PRU simulator only (see section 8c) |
+| Z (index) marker and PCEF | Bench-tested on Ch0 only (1000-line encoder, Z idle-high/active-low), reverse-first lock then forward markers, both directions; PCEF set on deliberate A disconnect. Simulator-tested on PRU0. See section 8d "Validation status" |
 
 
 ## 2. Parameter Ranges Tested
@@ -102,7 +103,7 @@ Notes:
 <figcaption>PRU firmware flow — edge detection, timestamp capture, LUT lookup, QPOS/phase-error update (main.asm)</figcaption>
 </figure>
 
-Note: the firmware does not raise any interrupt. It only publishes the timestamp ring buffer, write pointer, `QPOS`, last direction and phase-error counter to DMEM, and the R5F application polls them (see 5b).
+Note: the firmware does not raise any interrupt. It only publishes the timestamp ring buffer, write pointer, `QPOS`, last direction and phase-error counter to DMEM, and the R5F application polls them (see 5b). When `Z_PULSE_ENABLE` is 1, it also publishes the Z latch, Z flag and PCEF byte at each index marker (section 8d).
 
 ### 5b. R5F Application Flow (`mcuplus/pru_eqep_example.c`, polling mode)
 
@@ -132,7 +133,7 @@ GPI numbers below are **slice-local absolute** values (0-19 within each PRU slic
 | 5 | TX_PRU1 | A | GPI13 | PRG0_PRU1_GPO13 | J8.10 |
 | 5 | TX_PRU1 | B | GPI15 | PRG0_PRU1_GPO15 | J6.2 |
 
-Z signal pins omitted — not a customer requirement, not wired/tested 
+Z (index) pins are optional and only used when `Z_PULSE_ENABLE` is 1 (section 8d). The Z GPI for each core is `Z_SIGNAL_GPI` in `firmware/include/memory.inc`; the matching header pins are not listed in this table yet and should be taken from `example.syscfg`. 
 
 ## 7. Debug Tips
 
@@ -147,7 +148,7 @@ Z signal pins omitted — not a customer requirement, not wired/tested
   - If `r31` never changes while the encoder is turning, the problem is upstream of the firmware entirely (wiring, `example.syscfg` pinmux, or a dead encoder) — no point debugging `main.asm`'s edge-detection logic until this checks out.
   - If `r31` toggles correctly but `QPOS`/`write_ptr_offset` in DMEM1 don't move, the input path is fine and the bug is in the firmware's edge-detect/LUT logic instead — this check is what narrows down which side of that boundary to debug.
 - **TX_PRU channels (Ch2/Ch5) behave oddly right after boot.** TX_PRU cores can't access DMEM directly — confirm `ABZ_enable_load_share_mode()` ran successfully for that slice before any channel-2/5 debugging; if load-share mode isn't enabled, TX_PRU0/1 can't reach PRU DATARAM at all.
-- **Use the CCS Memory Browser on DMEM1** (`0x00`–`0x14` write pointers, `0x1C`–`0x30` QPOS, `0x34`–`0x48` phase-error counters, `0x64`–`0x78` last-direction, `0xF0` LUT) to see raw per-channel state without instrumenting the R5F app.
+- **Use the CCS Memory Browser on DMEM1** (`0x00`–`0x14` write pointers, `0x1C`–`0x30` QPOS, `0x34`–`0x48` phase-error counters, `0x64`–`0x78` last-direction, `0x94`–`0xA8` Z latch, `0xAC`–`0xC0` Z flag, `0xC4`–`0xD8` PCEF, `0xF0` LUT) to see raw per-channel state without instrumenting the R5F app.
 
 ## 8. Configuration Guide
 
@@ -174,7 +175,7 @@ QPOSMAX .set 3999
 
 `3999` is `1000 × 4 − 1`, for a 1000 PPR encoder in ×4 quadrature decoding (4 counts per line). To match a different encoder, set `QPOSMAX = (PPR × 4) − 1`.
 
-1. Edit `QPOSMAX` in `firmware/include/macros.inc` to `(your encoder's PPR × 4) − 1`.
+1. Edit `QPOSMAX` in `firmware/include/macros.inc` to `(your encoder's PPR × 4) − 1`. If the Z (index) test is used (section 8d), set `QPOSMAX_HOST` in `mcuplus/pru_eqep_example.c` to the same value.
 2. Rebuild the firmware project and then the R5F project for the target core(s) — `QPOSMAX` is a firmware compile-time constant, so a rebuild+reflash is required. 
 
 **Not yet runtime-configurable** — `QPOSMAX` is a per-build constant (`firmware/include/macros.inc`), shared identically across all 6 cores/channels.
@@ -193,7 +194,7 @@ So during this test, if either `pulse_loss_flag` or `phase_error_flag` is set an
 `Note`
 1. This test assumes that the fixed direction is forward (+1). Any reverse edge is counted as a pulse loss, so encoder vibration or dither at standstill (one step back and forth, with no pulse actually lost) also increments the pulse-loss counter and sets `pulse_loss_flag`
 2. Enabling the test adds 6 cycles in the worst case when a reverse edge is actually detected to the firmware cycle budget 
-3. The Z input is not masked out of the A/B decode: in the simulator, Z toggling while A/B is `01` or `10` adds two phase errors. The default syscfg muxes the Z pin on Ch3-5, so with a Z signal connected on those channels `phase_error_flag` can be set without any lost pulse.  
+3. The Z input is masked out of the A/B decode when `Z_PULSE_ENABLE` is 0 (`A_B_ONLY_mask` in `firmware/include/memory.inc`), so Z edges do not add phase errors or touch `QPOS`/`LAST_DIR`. Earlier firmware counted Z toggling while A/B is `01` or `10` as two phase errors, so `phase_error_flag` could be set without any lost pulse; this no longer happens, and the change only affects hardware with Z wired. With `Z_PULSE_ENABLE` set to 1, Z-only edges are timestamped but still do not change `QPOS` or the phase error count (section 8d).
 
 Assumming that the direction of the A,B pulses is fixed to forward,
 Quadrature A/B signals can only change in one of two fixed sequences:
@@ -218,7 +219,7 @@ Use `EQEP_PRU_clearPulseLossFlag(channel)` function defined in `mcuplus/pru_eqep
 |3, 7, 11, ...	|same state	| Not detected 
 |4, 8, 12, ...	|normal forward behavior	| Not detected
 
-Losing pulses in count of 3, 7, 11, ... brings the A, B signals to the same state machine and losing pulses in count of 4,8,12 looks like a normal forward step — there's nothing left to notice. This is a limitation of quadrature encoding itself, not something the firmware can fix. A Z (index) pulse would close this gap, but Z is not used in this design.
+Losing pulses in count of 3, 7, 11, ... brings the A, B signals to the same state machine and losing pulses in count of 4,8,12 looks like a normal forward step — there's nothing left to notice. This is a limitation of quadrature encoding itself, not something the firmware can fix. A Z (index) pulse can close part of this gap: with `Z_PULSE_ENABLE` set to 1 (section 8d), the `QPOS` latched at each index marker is checked against its expected value and PCEF is set on a mismatch. See section 8d for what this does and does not cover.
 
 Pulse loss leaves QPOS short. For N lost pulses in forward motion:
 
@@ -237,7 +238,75 @@ Check out the below flow chart for more details :
 <figcaption>pulse loss detection flow</figcaption>
 </figure>
 
-### 8d. Phase error detection 
+### 8d. Z (index) pulse support
+
+Optional. The firmware reads the Z pin only when `Z_PULSE_ENABLE` is 1, and the host only polls the Z results when `TEST_Z_PULSE` is defined. Both switches must be set together; nothing warns if only one is set, in the same way as section 8c.
+
+**Default values:** Z support is off by default. `firmware/include/macros.inc` has `Z_PULSE_ENABLE .set 0` (and `Z_ACTIVE_LOW .set 1`, which only takes effect when Z support is enabled), and `mcuplus/pru_eqep_example.c` has `TEST_Z_PULSE` commented out (line 97). Enable both together to use Z.
+
+1. In `firmware/include/macros.inc`, set `Z_PULSE_ENABLE` to 1 to enable Z support, or to 0 for the non-Z build (Z masked out of the A/B decode).
+2. In `firmware/include/macros.inc`, set `Z_ACTIVE_LOW` to match the encoder's Z polarity (see below). Only used when `Z_PULSE_ENABLE` is 1.
+3. In `mcuplus/pru_eqep_example.c`, `#define TEST_Z_PULSE` enables the host side (remove the leading `/*` comment to enable, or comment it out to disable). Set `QPOSMAX_HOST` to the same value as `QPOSMAX` in `macros.inc` (3999 for a 1000 PPR encoder).
+4. Rebuild and reflash the firmware and the R5F project. Both are compile-time switches.
+
+**Choosing `Z_ACTIVE_LOW`:**
+
+| `Z_ACTIVE_LOW` | Z idle level | Index marker window |
+|---|---|---|
+| 0 | Low | Z high |
+| 1 | High | Z low |
+
+Take the Z idle level and pulse polarity from the encoder datasheet. If the datasheet is unclear, scope Z while turning the encoder slowly by hand: the level Z sits at away from the index is the idle level, and the short excursion at the index is the marker window.
+
+**Behaviour when `Z_PULSE_ENABLE` = 1 (locked index marker, modelled on the eQEP first-index-marker behaviour):**
+
+- Z-only edges are timestamped but never touch `QPOS`, `LAST_DIR` or the phase error count.
+- The first A/B edge seen inside the Z window after boot is the first index marker. It only locks that physical A/B transition (and its mirror for the opposite direction). No PCEF check is made on this first marker.
+- On every later revolution, an A/B edge inside the Z window is a marker only if it is the locked transition (or the mirror when direction is reversed).
+- A phase-error edge never acts as a marker.
+- At a marker, the PRU latches `QPOS` into `Z_LATCH` and sets `Z_FLAG` to 1. It sets `PCEF` to 1 (sticky) if the latched `QPOS` was not `QPOSMAX` before a forward marker, or not 0 before a reverse marker. It then resets `QPOS` to 0 (forward) or `QPOSMAX` (reverse), and writes `CH_POS` and `LAST_DIR`.
+- `Z_FLAG` is cleared by the host after it reads `Z_LATCH`. `PCEF` is cleared by the host with `EQEP_PRU_clearPcefFlag`.
+
+**Interpreting the result (healthy encoder, after the first marker):**
+
+| Marker direction | Latched `QPOS` expected | `PCEF` expected |
+|---|---|---|
+| Forward | `QPOSMAX` (3999) | 0 |
+| Reverse | 0 | 0 |
+
+A different latched value with `PCEF` = 1 means counts were lost or added on that channel. For example, a disconnected A line. The assumption is `QPOSMAX` = 4 × lines per revolution − 1. If the encoder differs, change `QPOSMAX` in `macros.inc` and `QPOSMAX_HOST` together.
+
+**Host side (`mcuplus/`):**
+
+| Item | Where | Purpose |
+|---|---|---|
+| `TEST_Z_PULSE` / `QPOSMAX_HOST` | `pru_eqep_example.c` | Enable Z polling; expected latch value for the prints |
+| `z_latch_base`, `z_flag_base`, `pcef_base` | `eqep_diagnostic.h` (`ABZ_Config`) | DMEM1 pointers for `Z_LATCH`, `Z_FLAG` and `PCEF` |
+| `z_latch`, `z_event_count`, `pcef_flag` | `eqep_diagnostic.h` (`ABZ_Config`) | Last latched `QPOS`, marker count, and last-read PCEF |
+| `void EQEP_PRU_clearPcefFlag(uint8_t channel)` | `pru_eqep_example.c` | Writes 0 to the PCEF byte in DMEM1 (PCEF is a sticky PRU-set byte that the host re-reads every pass, so a host-local clear would be undone), clears `pcef_flag` and re-arms the one-shot PCEF print. The example does not call it by itself. |
+
+Console output with `TEST_Z_PULSE`:
+
+- One event line per marker: `[Z] ChN marker #K: latched QPOS=..., QPOS after reset=..., dir=..., PCEF=...`
+- A one-shot line when PCEF first becomes set: `[Z] ChN PCEF SET: ...`
+- Three extra lines in the once-per-second summary (Z markers, Z latched QPOS, PCEF). These print only when `TEST_PULSE_LOSS` is not defined.
+
+**Validation status:**
+
+- **Hardware (user bench):** channel 0 only, 1000-line encoder, Z idle-high/active-low. Reverse-first lock, then forward markers, with correct latches (0 / 3999) and `PCEF` = 0 over several revolutions in both directions. `PCEF` set after A was deliberately disconnected while turning.
+- **Not yet hardware-tested:** forward-first lock, high speeds, other channels, `Z_ACTIVE_LOW` = 0 polarity, `EQEP_PRU_clearPcefFlag`.
+- **Simulator (PRU0 core, Z active-high, `Z_PULSE_ENABLE` = 1):** locked-marker functional cases passed. Cycle measurement (simulator model, not silicon): worst-case detect + handle is about 65 cycles against the 75-cycle budget at 4 MHz / 300 MHz for isolated edges. The first marker after boot is the worst path. Back-to-back edges were not measured.
+- The simulator results are not hardware proof. The polarity option and the Z-disabled mask change have not yet been simulated or assembled.
+
+**Known limitations:**
+
+- (a) If the host does not clear `Z_FLAG` before the next marker, `Z_LATCH` is overwritten. There is no overrun counter yet; one may be added later.
+- (b) The marker is evaluated on the Z level at the moment of the A/B edge. If Z is skewed enough relative to the A/B edge to miss the locked transition, that revolution's marker can be missed. This is a hardware/design limitation and has not been characterised.
+- (c) PCEF is not evaluated on the first marker after boot.
+- (d) The first marker after reset locks whichever transition occurs first inside the Z window, so the physical zero position depends on the direction and transition at that moment. This matches eQEP first-index-marker behaviour.
+- (e) Per-edge cycle cost with Z enabled is +4 cycles on normal edges (simulator).
+
+### 8e. Phase error detection 
 
 When a phase error is detected then the phase error flag will set for the corresponding channel which is based on detecting invalid transitions of the A/B signals.
 

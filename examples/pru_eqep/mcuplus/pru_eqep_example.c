@@ -93,6 +93,12 @@
 /* Uncomment the line below to enable the pulse loss detection test, refer readme section 8c for more details */
 /* #define TEST_PULSE_LOSS */
 
+/* Uncomment the line below to enable the Z (index) pulse test. Must match Z_PULSE_ENABLE in firmware/include/macros.inc */
+/* #define TEST_Z_PULSE */
+
+/* Used only for the Z print. Must match QPOSMAX in firmware/include/macros.inc (QPPR * 4 - 1) */
+#define QPOSMAX_HOST        3999U
+
 /* Define Pulse loss offsets for each channel, used only when the test is enabled */
 #define CH0_PULSE_LOSS_OFFSET 0x7C
 #define CH1_PULSE_LOSS_OFFSET 0x80
@@ -100,6 +106,28 @@
 #define CH3_PULSE_LOSS_OFFSET 0x88
 #define CH4_PULSE_LOSS_OFFSET 0x8C
 #define CH5_PULSE_LOSS_OFFSET 0x90
+
+/* Define Z pulse offsets for each channel (Z_LATCH u32, Z_FLAG u8, PCEF u8), used only when the test is enabled */
+#define CH0_Z_LATCH_OFFSET 0x94
+#define CH1_Z_LATCH_OFFSET 0x98
+#define CH2_Z_LATCH_OFFSET 0x9C
+#define CH3_Z_LATCH_OFFSET 0xA0
+#define CH4_Z_LATCH_OFFSET 0xA4
+#define CH5_Z_LATCH_OFFSET 0xA8
+
+#define CH0_Z_FLAG_OFFSET 0xAC
+#define CH1_Z_FLAG_OFFSET 0xB0
+#define CH2_Z_FLAG_OFFSET 0xB4
+#define CH3_Z_FLAG_OFFSET 0xB8
+#define CH4_Z_FLAG_OFFSET 0xBC
+#define CH5_Z_FLAG_OFFSET 0xC0
+
+#define CH0_PCEF_OFFSET 0xC4
+#define CH1_PCEF_OFFSET 0xC8
+#define CH2_PCEF_OFFSET 0xCC
+#define CH3_PCEF_OFFSET 0xD0
+#define CH4_PCEF_OFFSET 0xD4
+#define CH5_PCEF_OFFSET 0xD8
 
 /* Array of offsets for easier access */
 static const uint32_t DMEM_OFFSETS[6] = {
@@ -137,6 +165,10 @@ void EQEP_get_speed_RT(uint8_t channel);
 void EQEP_Get_position_ABZ(void);
 void EQEP_PRU_clearPhaseErrorFlag(uint8_t channel);
 void EQEP_PRU_clearPulseLossFlag(uint8_t channel);
+void EQEP_PRU_clearPcefFlag(uint8_t channel);
+
+/* Set once the PCEF event print has been issued for a channel, re-armed by EQEP_PRU_clearPcefFlag() */
+static uint8_t pcef_printed[6];
 void create_lut(void);  /* Remove static keyword from the implementation */
 void ABZ_enable_load_share_mode(void *pruCfg, uint32_t pruSlice);
 void EQEP_pruss_load_run_fw(void);
@@ -304,6 +336,27 @@ void pru_eqep_example_main(void *args)
     ABZHandle[3]->pulse_loss_base = (uint32_t *)((uint32_t)(ABZHandle[3]->baseMemAddr1) + CH0_PULSE_LOSS_OFFSET);
     ABZHandle[4]->pulse_loss_base = (uint32_t *)((uint32_t)(ABZHandle[4]->baseMemAddr1) + CH0_PULSE_LOSS_OFFSET);
     ABZHandle[5]->pulse_loss_base = (uint32_t *)((uint32_t)(ABZHandle[5]->baseMemAddr1) + CH0_PULSE_LOSS_OFFSET);
+
+    ABZHandle[0]->z_latch_base = (uint32_t *)((uint32_t)(ABZHandle[0]->baseMemAddr1) + CH0_Z_LATCH_OFFSET);
+    ABZHandle[1]->z_latch_base = (uint32_t *)((uint32_t)(ABZHandle[1]->baseMemAddr1) + CH0_Z_LATCH_OFFSET);
+    ABZHandle[2]->z_latch_base = (uint32_t *)((uint32_t)(ABZHandle[2]->baseMemAddr1) + CH0_Z_LATCH_OFFSET);
+    ABZHandle[3]->z_latch_base = (uint32_t *)((uint32_t)(ABZHandle[3]->baseMemAddr1) + CH0_Z_LATCH_OFFSET);
+    ABZHandle[4]->z_latch_base = (uint32_t *)((uint32_t)(ABZHandle[4]->baseMemAddr1) + CH0_Z_LATCH_OFFSET);
+    ABZHandle[5]->z_latch_base = (uint32_t *)((uint32_t)(ABZHandle[5]->baseMemAddr1) + CH0_Z_LATCH_OFFSET);
+
+    ABZHandle[0]->z_flag_base = (uint8_t *)((uint32_t)(ABZHandle[0]->baseMemAddr1) + CH0_Z_FLAG_OFFSET);
+    ABZHandle[1]->z_flag_base = (uint8_t *)((uint32_t)(ABZHandle[1]->baseMemAddr1) + CH0_Z_FLAG_OFFSET);
+    ABZHandle[2]->z_flag_base = (uint8_t *)((uint32_t)(ABZHandle[2]->baseMemAddr1) + CH0_Z_FLAG_OFFSET);
+    ABZHandle[3]->z_flag_base = (uint8_t *)((uint32_t)(ABZHandle[3]->baseMemAddr1) + CH0_Z_FLAG_OFFSET);
+    ABZHandle[4]->z_flag_base = (uint8_t *)((uint32_t)(ABZHandle[4]->baseMemAddr1) + CH0_Z_FLAG_OFFSET);
+    ABZHandle[5]->z_flag_base = (uint8_t *)((uint32_t)(ABZHandle[5]->baseMemAddr1) + CH0_Z_FLAG_OFFSET);
+
+    ABZHandle[0]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[0]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[1]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[1]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[2]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[2]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[3]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[3]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[4]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[4]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[5]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[5]->baseMemAddr1) + CH0_PCEF_OFFSET);
     
     /* Initialize PRU ICSS for each channel */
     /* PRU0 cores */
@@ -411,6 +464,34 @@ void pru_eqep_example_main(void *args)
             /* We can track the total number of times pulse loss was seen with pulse_loss_count field for each channel */
             ABZHandle[ch]->pulse_loss_count = curr_pulse_loss_count;
 #endif
+#ifdef TEST_Z_PULSE
+            /* Firmware sets Z_FLAG at each index marker; host latches QPOS, counts the event,
+               and clears the flag. PCEF is sticky in firmware, so it is re-read every pass. */
+            if (HW_RD_REG8((uint32_t)ABZHandle[ch]->z_flag_base) != 0)
+            {
+                ABZHandle[ch]->z_latch = HW_RD_REG32((uint32_t)ABZHandle[ch]->z_latch_base);
+                ABZHandle[ch]->z_event_count++;
+                HW_WR_REG8((uint32_t)ABZHandle[ch]->z_flag_base, 0);
+                /* Event print, one line per index marker. Latched QPOS should be QPOSMAX (3999)
+                   for a forward marker or 0 for a reverse marker; anything else is a position error.
+                   The very first marker after boot only locks the A/B transition and is not checked. */
+                DebugP_log("[Z] Ch%d marker #%d: latched QPOS=%d, QPOS after reset=%d, dir=%d, PCEF=%d\r\n",
+                    ch, ABZHandle[ch]->z_event_count, ABZHandle[ch]->z_latch,
+                    HW_RD_REG32((uint32_t)ABZHandle[ch]->position_base),
+                    ABZHandle[ch]->direction,
+                    HW_RD_REG8((uint32_t)ABZHandle[ch]->pcef_base));
+            }
+            ABZHandle[ch]->pcef_flag = HW_RD_REG8((uint32_t)ABZHandle[ch]->pcef_base);
+            {
+                /* PCEF is sticky in firmware, so print only when it first becomes set */
+                if (ABZHandle[ch]->pcef_flag != 0 && pcef_printed[ch] == 0)
+                {
+                    pcef_printed[ch] = 1;
+                    DebugP_log("[Z] Ch%d PCEF SET: index marker latched QPOS=%d, expected 0 or %d\r\n",
+                        ch, ABZHandle[ch]->z_latch, QPOSMAX_HOST);
+                }
+            }
+#endif
             if (edge_delta >= EQEP_EDGE_THRESHOLD)
             {
                 ABZHandle[ch]->write_ptr_offset = curr_write_ptr_offset;
@@ -436,6 +517,17 @@ void pru_eqep_example_main(void *args)
             DebugP_log("  PhaseErr: Ch0=%d Ch1=%d Ch2=%d Ch3=%d Ch4=%d Ch5=%d\n",
                 ABZHandle[0]->phase_error_flag, ABZHandle[1]->phase_error_flag, ABZHandle[2]->phase_error_flag,
                 ABZHandle[3]->phase_error_flag, ABZHandle[4]->phase_error_flag, ABZHandle[5]->phase_error_flag);
+#ifdef TEST_Z_PULSE
+            DebugP_log("  Z markers: Ch0=%d Ch1=%d Ch2=%d Ch3=%d Ch4=%d Ch5=%d\n",
+                ABZHandle[0]->z_event_count, ABZHandle[1]->z_event_count, ABZHandle[2]->z_event_count,
+                ABZHandle[3]->z_event_count, ABZHandle[4]->z_event_count, ABZHandle[5]->z_event_count);
+            DebugP_log("  Z latched QPOS: Ch0=%d Ch1=%d Ch2=%d Ch3=%d Ch4=%d Ch5=%d\n",
+                ABZHandle[0]->z_latch, ABZHandle[1]->z_latch, ABZHandle[2]->z_latch,
+                ABZHandle[3]->z_latch, ABZHandle[4]->z_latch, ABZHandle[5]->z_latch);
+            DebugP_log("  PCEF: Ch0=%d Ch1=%d Ch2=%d Ch3=%d Ch4=%d Ch5=%d\n",
+                ABZHandle[0]->pcef_flag, ABZHandle[1]->pcef_flag, ABZHandle[2]->pcef_flag,
+                ABZHandle[3]->pcef_flag, ABZHandle[4]->pcef_flag, ABZHandle[5]->pcef_flag);
+#endif
             last_print_us = now_us;
         }
 #else
@@ -633,6 +725,35 @@ void EQEP_PRU_clearPulseLossFlag(uint8_t channel)
     }
     /* Only clears the R5F-local flag; never touches PRU/DMEM (single-owner rule) */
     ABZHandle[channel]->pulse_loss_flag = 0;
+}
+
+/**
+ *  Clear the position counter error flag (PCEF) for a channel.
+ *
+ *  Pseudocode:
+ *      if channel is not in [0, 5]: log error and return without clearing
+ *      write 0 to the channel's PCEF byte in DMEM1
+ *      ABZHandle[channel]->pcef_flag = 0
+ *      re-arm the one-shot PCEF print for this channel
+ *
+ *  Valid channels: 0 through 5 (one per PRU EQEP channel).
+ *  Unlike the phase-error and pulse-loss flags, PCEF is a sticky byte owned by the firmware
+ *  (it is only ever set to 1 by the PRU) and the host re-reads it every pass, so a host-local
+ *  clear would be undone on the next loop. The host therefore writes the DMEM byte, the same
+ *  way it already clears Z_FLAG. The PRU never reads or read-modify-writes this byte, so a
+ *  single byte store is safe. A PCEF event that the PRU raises between the host's last read and
+ *  this write would be lost; this is a very small window and is acceptable for a diagnostic flag.
+ */
+void EQEP_PRU_clearPcefFlag(uint8_t channel)
+{
+    if (channel >= 6)
+    {
+        DebugP_log("EQEP_PRU_clearPcefFlag: invalid channel %d (must be 0-5)\n", channel);
+        return;
+    }
+    HW_WR_REG8((uint32_t)ABZHandle[channel]->pcef_base, 0);
+    ABZHandle[channel]->pcef_flag = 0;
+    pcef_printed[channel] = 0;
 }
 
 void EQEP_get_speed_RT(uint8_t channel)
