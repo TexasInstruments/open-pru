@@ -46,7 +46,11 @@ main:
     zero    &r0, 116                    ; Clear registers
     ldi32   DMEM0, DMEM0_BASE
     ldi     buffer_size, MAX_BUFFER     ; Set buffer size to 1 kB
-    ldi     A_B_Z_edge,A_B_Z_GPI_mask
+    .if Z_PULSE_ENABLE
+    ldi     A_B_Z_edge,A_B_Z_GPI_mask           ; A, B and Z are monitored
+    .else
+    ldi     A_B_Z_edge,A_B_ONLY_mask            ; Z not used: mask it out so Z edges never wake the loop
+    .endif
     ldi     read_pos_speed_intr, READ_POS_SPEED_BUFF
     ldi     a_b_transition, 0
     mov     curr_gpi_sample, cur_sample
@@ -101,6 +105,12 @@ Curr_A_not_set:
     SET     a_b_transition, a_b_transition, 0
 Curr_B_not_set:
 
+    .if Z_PULSE_ENABLE
+    ; Flag whether A or B (not only Z) changed on this pass, before prev_sample is overwritten
+    xor     scratch, curr_gpi_sample, prev_sample
+    and     z_real_edge, scratch.b0, A_B_ONLY_mask
+    .endif
+
     ; Save current state
     mov     prev_sample, curr_gpi_sample
 
@@ -116,6 +126,11 @@ write_in_bounds:
     add     buffer_addr, buffer_addr, 4
     add     READ_POS_BUFF, READ_POS_BUFF, 4
 
+    .if Z_PULSE_ENABLE
+    ; Z-only wakeup: timestamp is recorded above, but QPOS / LAST_DIR / phase error stay untouched
+    qbeq    capture_wrap, z_real_edge, 0
+    .endif
+
     ; Position counter update logic
     and     a_b_transition, a_b_transition, 0xf
     add     a_b_transition, a_b_transition, 0xf0
@@ -129,6 +144,63 @@ write_in_bounds:
     sbco    &QPOS, DMEM1, CH_POS_OFFSET, 4
     qba     capture_wrap
 no_phase_err1:
+    .if Z_PULSE_ENABLE
+    ; ---- Z (index) marker handling: only for a real A/B edge while Z is high ----
+    .if Z_ACTIVE_LOW
+    qbbs    no_z_marker, curr_gpi_sample, Z_SIGNAL_GPI   ; Z idles high: marker window is Z low
+    .else
+    qbbc    no_z_marker, curr_gpi_sample, Z_SIGNAL_GPI   ; Z idles low: marker window is Z high
+    .endif
+    qbne    z_check_marker, z_locked, 0
+
+    ; First index marker: lock this physical transition. a_b_transition holds the
+    ; transition seen in the current direction; compute the nibble-swapped mirror
+    ; (the same physical edge traversed the other way) for the opposite direction.
+    ldi     z_locked, 1
+    and     scratch, a_b_transition, 0xf        ; t = prev<<2 | cur
+    lsr     scratch2, scratch, 2                ; prev
+    and     scratch, scratch, 3                 ; cur
+    lsl     scratch, scratch, 2
+    or      scratch, scratch, scratch2          ; mirror = cur<<2 | prev
+    add     scratch, scratch, 0xf0              ; same LUT-offset form as a_b_transition
+    qbeq    z_lock_fwd, qpos_update, 1
+    mov     z_marker_rev, a_b_transition
+    mov     z_marker_fwd, scratch
+    qba     z_apply
+z_lock_fwd:
+    mov     z_marker_fwd, a_b_transition
+    mov     z_marker_rev, scratch
+    qba     z_apply                             ; no PCEF check on the very first marker
+
+z_check_marker:
+    ; Locked: this edge is the marker only if it is the locked transition (or its mirror)
+    qbeq    z_is_marker, a_b_transition, z_marker_fwd
+    qbne    no_z_marker, a_b_transition, z_marker_rev
+z_is_marker:
+    ; PCEF: latched QPOS must be exactly QPOSMAX before a forward marker, 0 before a reverse marker
+    qbeq    z_exp_rev, qpos_update, 2
+    qbeq    z_apply, QPOS, qposmax_reg
+    qba     z_pcef_set
+z_exp_rev:
+    qbeq    z_apply, QPOS, 0
+z_pcef_set:
+    ldi     scratch, 1
+    sbco    &scratch, DMEM1, PCEF_OFFSET, 1
+z_apply:
+    sbco    &QPOS, DMEM1, Z_LATCH_OFFSET, 4     ; latch QPOS at the index marker
+    ldi     scratch, 1
+    sbco    &scratch, DMEM1, Z_FLAG_OFFSET, 1   ; host clears this flag after reading
+    qbeq    z_reset_rev, qpos_update, 2
+    ldi     QPOS, 0                             ; forward: reset to 0
+    qba     z_reset_done
+z_reset_rev:
+    mov     QPOS, qposmax_reg                   ; reverse: reset to QPOSMAX
+z_reset_done:
+    sbco    &QPOS, DMEM1, CH_POS_OFFSET, 4
+    sbco    &qpos_update, DMEM1, LAST_DIR_OFFSET, 1
+    qba     capture_wrap
+no_z_marker:
+    .endif
     ; Handle increment/decrement based on direction
     qbbc    no_increment, qpos_update, 0
     add     QPOS, QPOS, 1
