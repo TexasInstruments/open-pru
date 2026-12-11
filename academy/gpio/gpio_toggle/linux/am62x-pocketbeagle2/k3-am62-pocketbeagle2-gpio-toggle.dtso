@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * k3-am62-pocketbeagle2-gpio-toggle.dtso
+ *
+ * Copyright (C) 2026 Texas Instruments Incorporated - http://www.ti.com/
+ *
+ * Device tree overlay for the OpenPRU gpio_toggle example on PocketBeagle 2 (AM62x).
+ *
+ * What it does:
+ *   - Muxes the P1.31 pad (PR0_PRU0_GPO4) and the P2.10 pad (PR0_PRU1_GPO4)
+ *     as PRU outputs, so R30 bit 4 of each PRU core reaches a header pin.
+ *   - Sets the firmware file name that each PRU core loads from /lib/firmware.
+ *   - Makes sure the pru0 and pru1 nodes are enabled.
+ *
+ * What it does NOT do:
+ *   - It does not start the PRU cores. The Linux PRU driver never boots a core
+ *     by itself (auto_boot is off). Start each core through remoteproc, see
+ *     the readme.
+ *
+ * Do not load this together with another overlay that sets the same pads or
+ * PRU firmware names.
+ *
+ * Build: this file uses the kernel pinctrl macros, so run it through the C
+ * preprocessor before dtc. See the readme for the command.
+ */
+/dts-v1/;
+/plugin/;
+
+#include "k3-pinctrl.h"
+
+&main_pmx0 {
+    gpio_toggle_pru0_pins: gpio-toggle-pru0-pins {
+        pinctrl-single,pins = <
+            AM62X_IOPAD(0x00f0, PIN_OUTPUT, 5) /* (Y22) VOUT0_DATA14.PR0_PRU0_GPO4, header P1.31 */
+        >;
+    };
+
+    gpio_toggle_pru1_pins: gpio-toggle-pru1-pins {
+        pinctrl-single,pins = <
+            AM62X_IOPAD(0x0174, PIN_OUTPUT, 3) /* (AD21) RGMII2_TD2.PR0_PRU1_GPO4, header P2.10 */
+        >;
+    };
+};
+
+&pru0 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&gpio_toggle_pru0_pins>;
+    firmware-name = "gpio_toggle_am62x-pocketbeagle2_pruss0_pru0_fw.out";
+    status = "okay";
+};
+
+&pru1 {
+    pinctrl-names = "default";
+    pinctrl-0 = <&gpio_toggle_pru1_pins>;
+    firmware-name = "gpio_toggle_am62x-pocketbeagle2_pruss0_pru1_fw.out";
+    status = "okay";
+};
