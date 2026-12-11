@@ -4,9 +4,7 @@
 
 This example demonstrates how to mirror input signals to an output pin using the PRU-ICSS. The PRU firmware polls the EPWM input signal on every edge and samples the CMP input at that edge, mirroring it to the ICL output. Because CMP is only sampled once per EPWM edge, a CMP change between edges is not propagated until the next edge — this is an edge-sampled mirror, not a live mirror.
 
-"Every edge" has a limit: after detecting an edge, the PRU spends 3 cycles (15 ns at 200 MHz) updating the output and looping back to the opposite wait, and edge detection itself adds up to 1 cycle (5 ns) of sampling jitter. A trigger level must therefore persist at least 4 cycles = 20 ns to be guaranteed observed; keep each EPWM high and low pulse at least 20 ns wide (trigger frequency at most 25 MHz). Shorter pulses can be missed entirely while the PRU is processing the previous sample.
-
-The trigger and data are not read atomically: the PRU polls for the new trigger level (`wbs`/`wbc`) and reads CMP on the following instruction (`qbbs`), 1–2 cycles (5–10 ns) after the physical trigger edge. Keep CMP stable around each EPWM edge — the truth table below is valid under that data-stability condition.
+The trigger and data are not read atomically: the PRU polls for the new trigger level (`wbs`/`wbc`) and reads CMP on the following instruction (`qbbs`), 1–2 cycles (5–10 ns) after the physical trigger edge. Keep CMP stable around each EPWM edge — the truth table in Steps to Run is valid under that data-stability condition.
 
 Here EPWM, CMP and ICL are names of external signals wired to the PRU GPIO pins (GPI2, GPI0, GPO1) — they are not the SoC's on-chip EPWM/CMPSS peripherals. The PRU sees them only as bits in `r31` (GPI) and drives `r30` (GPO).
 
@@ -34,7 +32,7 @@ refer to
 
 ## Timing Analysis
 
-Worst-case timing budget for the EPWM-edge -> ICL mirror in `firmware/main.asm`,
+Timing budget for the EPWM-edge -> ICL mirror in `firmware/main.asm`,
 measured on AM263Px hardware (PRU clock 200 MHz, 5 ns/cycle) with a Saleae
 capture. 200 MHz is the max PRU frequency for AM263x per the
 [PRU-ICSS Feature Comparison](https://www.ti.com/lit/sprac90) app note
@@ -42,30 +40,9 @@ capture. 200 MHz is the max PRU frequency for AM263x per the
 
 Note: all measurements below follow from the 200 MHz PRU clock, 5 ns/cycle
 
-### Instructions used
+### Firmware source
 
-```asm
-main:
-    zero &r0,124
-high_pulse:
-    wbs r31, EPWM_SIGNAL      ; poll: block until EPWM (GPI2) goes high
-    qbbs bit_set0, r31,CMP_SIGNAL
-bit_clear0:
-    clr  r30, r30, ICL_SIGNAL
-    qba  low_pulse
-bit_set0:
-    set  r30, r30, ICL_SIGNAL
-
-low_pulse:
-    wbc r31, EPWM_SIGNAL      ; poll: block until EPWM (GPI2) goes low
-    qbbs bit_set1, r31,CMP_SIGNAL
-bit_clear1:
-    clr  r30, r30, ICL_SIGNAL
-    qba  high_pulse
-bit_set1:
-    set  r30, r30, ICL_SIGNAL
-    qba high_pulse
-```
+The PRU firmware is in `firmware/main.asm`. It polls the EPWM edge with `wbs`/`wbc`, samples the CMP input with `qbbs`, and drives the ICL output with `set`/`clr`.
 
 - `wbs` -- wait until the selected bit is set.
 - `wbc` -- wait until the selected bit is clear.
@@ -97,7 +74,22 @@ This matches the Saleae capture below: of the total 30 ns delta between the
 EPWM edge and the ICL output changing, 10–15 ns is the firmware path and the
 remaining 15–20 ns is fixed hardware delay -- GPI pad/synchronizer input
 latency plus GPO pad output latency, outside the PRU core entirely and not
-reducible by firmware changes.
+reducible by firmware changes. This is an end-to-end propagation-delay
+measurement, not a minimum-pulse-width sweep.
+
+### Timing analysis for firmware loop bound and minimum pulse width
+
+After `wbs`/`wbc` releases on one EPWM edge, the core still executes
+`qbbs` -> `set`/`clr` -> `qba` (3 cycles = 15 ns at 200 MHz) before the
+opposite wait (`wbc`/`wbs` at the other loop half) is armed. Edge-detection
+sampling adds up to 1 more cycle (5 ns) of jitter, so the opposite wait is
+armed at most 4 cycles = 20 ns after the previous edge was seen. Because
+`wbs`/`wbc` sample R31 only while they execute, a trigger pulse shorter
+than this bound can complete both of its edges before the opposite wait is
+armed; the second edge is then never sampled and Q holds its previous value
+until the next detected edge. This is a firmware instruction-count bound,
+not a guaranteed pin-level limit, it is why the truth table in *Steps to Run the
+Example* is stated for trigger pulses of at least 20 ns.
 
 ### Flow chart
 
@@ -138,4 +130,4 @@ header is generated, then the r5f project `mirror_input_am263px-lp_r5fss0-0_free
 | falling edge           | H               | H                         |
 | falling edge           | L               | L                         |
 
-At each EPWM edge the PRU samples D and drives Q with it; between edges Q holds its last value. This holds when each trigger pulse is at least 20 ns wide (see the Introduction for why shorter pulses can be missed). Exception at startup: if the trigger is already high when the firmware starts, D is sampled immediately without waiting for a rising edge (see the Introduction).
+At each EPWM edge the PRU samples D and drives Q with it; between edges Q holds its last value. This holds when each trigger pulse is at least 20 ns wide (see the Timing Analysis for the firmware loop bound and why shorter pulses can be missed). Exception at startup: if the trigger is already high when the firmware starts, D is sampled immediately without waiting for a rising edge (see the Introduction).

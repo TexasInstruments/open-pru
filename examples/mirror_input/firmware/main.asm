@@ -31,8 +31,9 @@ main:
 
 ; PEAK cycles: once wbs/wbc sees the new EPWM level, the loop runs qbbs -> set/clr -> qba
 ; (3 cycles = 15 ns at 200 MHz) before arming the opposite wait, plus up to 1 cycle (5 ns)
-; of edge sampling jitter, so each EPWM high/low pulse must be >= 4 cycles = 20 ns to be
-; guaranteed observed. Registers on the hot path: r31 (GPI), r30 (GPO).
+; of edge sampling jitter, giving a firmware loop bound of 4 cycles = 20 ns at 200 MHz.
+; This is the firmware instruction-count bound, not a guaranteed pin-level limit.
+; Registers on the hot path: r31 (GPI), r30 (GPO).
 high_pulse:
     ; when EPWM becomes high, copy input -> output
     ; note: if EPWM is already high at startup, this wait completes immediately
