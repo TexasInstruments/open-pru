@@ -48,7 +48,7 @@ pru_eqep
 * PRU implementation of EQEP (Enhanced Quadrature Encoder Pulse) 
 
 mirror_input
-* Mirror input signals to an output pin using the PRU-ICSS, with constant latency
+* Mirror input signals to an output pin using the PRU-ICSS, edge-sampled on each EPWM edge
 
 spi_loopback
 * Implement a loopback SPI connection between 2 PRU cores that act as SPI master

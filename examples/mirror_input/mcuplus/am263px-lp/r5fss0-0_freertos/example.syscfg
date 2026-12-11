@@ -43,7 +43,6 @@ const section9        = section.addInstance();
 const section10       = section.addInstance();
 const section11       = section.addInstance();
 const section12       = section.addInstance();
-const section13       = section.addInstance();
 
 /**
  * Write custom configuration values to the imported modules.
@@ -65,22 +64,16 @@ i2c1.I2C.SDA.$assign    = "I2C1_SDA";
 i2c1.I2C_child.$name    = "drivers_i2c_v1_i2c_v1_template0";
 
 pruicss1.$name                                                                   = "CONFIG_PRU_ICSS0";
-pruicss1.iepSyncMode                                                             = true;
 pruicss1.AdditionalICSSSettings[0].$name                                         = "CONFIG_PRU_ICSS_IO0";
 pruicss1.AdditionalICSSSettings[0].PruGPIO.create(1);
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0].$name                              = "CONFIG_PRU_ICSS_GPIO0";
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].$assign                = "PRU-ICSS";
-pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO9.pu_pd   = "pu";
-pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO10.pu_pd  = "pu";
-pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO4.pu_pd   = "pu";
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO0.rx      = true;
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO0.$used   = true;
-pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO1.pu_pd   = "pu";
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO1.$assign = "PR0_PRU0_GPIO1";
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO1.$used   = true;
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO2.rx      = true;
 pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO2.$used   = true;
-pruicss1.AdditionalICSSSettings[0].PruGPIO[0]["PRU-ICSS"].PR0_PRU0_GPIO11.pu_pd  = "pu";
 
 debug_log.enableUartLog            = true;
 debug_log.enableSharedMemLog       = true;
@@ -130,7 +123,7 @@ general1.$name        = "CONFIG_GENERAL0";
 general1.linker.$name = "TIARMCLANG0";
 
 region1.$name                               = "MEMORY_REGION_CONFIGURATION0";
-region1.memory_region.create(11);
+region1.memory_region.create(10);
 region1.memory_region[0].type               = "TCMA";
 region1.memory_region[0].$name              = "R5F_VECS";
 region1.memory_region[0].size               = 0x40;
@@ -183,9 +176,6 @@ region1.memory_region[9].manualStartAddress = 0x44000400;
 region1.memory_region[9].size               = 0x3CE;
 region1.memory_region[9].isShared           = true;
 region1.memory_region[9].shared_cores       = ["r5fss0-1","r5fss1-0","r5fss1-1"];
-region1.memory_region[10].auto              = false;
-region1.memory_region[10].size              = 0x10000;
-region1.memory_region[10].$name             = "ICSS_PKT_BUF_MEM";
 
 section1.load_memory                  = "R5F_VECS";
 section1.group                        = false;
@@ -312,12 +302,6 @@ section12.type                        = "NOLOAD";
 section12.output_section.create(1);
 section12.output_section[0].$name     = ".bss.sipc_secure_host_queue_mem";
 section12.output_section[0].alignment = 0;
-
-section13.$name                   = "CONFIG_SECTION0";
-section13.type                    = "NOLOAD";
-section13.load_memory             = "ICSS_PKT_BUF_MEM";
-section13.output_section.create(1);
-section13.output_section[0].$name = ".bss.icss_emac_pktbuf_mem";
 
 /**
  * Pinmux solution for unlocked pins/peripherals. This ensures that minor changes to the automatic solver in a future
