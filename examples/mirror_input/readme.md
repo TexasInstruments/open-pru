@@ -2,7 +2,15 @@
 
 ## Introduction
 
-This example demonstrates how to mirror input signals to an output pin using the PRU-ICSS. The PRU firmware polls the EPWM input signal on every edge and samples the CMP input at that edge, mirroring it to the ICL output. Because CMP is only sampled once per EPWM edge, a CMP change between edges is not propagated until the next edge — this is an edge-sampled mirror, not a live mirror. 
+This example demonstrates how to mirror input signals to an output pin using the PRU-ICSS. The PRU firmware polls the EPWM input signal on every edge and samples the CMP input at that edge, mirroring it to the ICL output. Because CMP is only sampled once per EPWM edge, a CMP change between edges is not propagated until the next edge — this is an edge-sampled mirror, not a live mirror.
+
+"Every edge" has a limit: after detecting an edge, the PRU spends 3 cycles (15 ns at 200 MHz) updating the output and looping back to the opposite wait, and edge detection itself adds up to 1 cycle (5 ns) of sampling jitter. A trigger level must therefore persist at least 4 cycles = 20 ns to be guaranteed observed; keep each EPWM high and low pulse at least 20 ns wide (trigger frequency at most 25 MHz). Shorter pulses can be missed entirely while the PRU is processing the previous sample.
+
+The trigger and data are not read atomically: the PRU polls for the new trigger level (`wbs`/`wbc`) and reads CMP on the following instruction (`qbbs`), 1–2 cycles (5–10 ns) after the physical trigger edge. Keep CMP stable around each EPWM edge — the truth table below is valid under that data-stability condition.
+
+Here EPWM, CMP and ICL are names of external signals wired to the PRU GPIO pins (GPI2, GPI0, GPO1) — they are not the SoC's on-chip EPWM/CMPSS peripherals. The PRU sees them only as bits in `r31` (GPI) and drives `r30` (GPO).
+
+Note on startup: the firmware enters the rising-edge wait (`wbs`) immediately after reset. If EPWM is already high at startup, that wait completes on the first cycle and CMP is sampled right away — the first sample does not wait for a rising edge. Hold EPWM low before starting the example if you want the first sample to follow a rising edge.
 
 ## Supported Combinations
 
@@ -14,9 +22,9 @@ about porting this project to other processors.
 
 This project was tested on hardware with these software versions:
 
-| Processor | Hardware   | Software                   |
-| --------- | ---------- | -------------------------- |
-| AM263Px   | LP-AM263P  | MCU PLUS SDK 11.0.0.19, OpenPRU 2026.02.00, TI PRU CGT 2.3.3, TI ARM Clang 4.0.0 |
+| Processor | Hardware                  | Software                   |
+| --------- | ------------------------- | -------------------------- |
+| AM263Px   | LP-AM263P (board rev A, PROC171A) | MCU PLUS SDK 11.0.0.19, OpenPRU 2026.02.00, TI PRU CGT 2.3.3, TI ARM Clang 4.0.0 |
 
 ## Overview
 
@@ -28,9 +36,11 @@ refer to
 
 Worst-case timing budget for the EPWM-edge -> ICL mirror in `firmware/main.asm`,
 measured on AM263Px hardware (PRU clock 200 MHz, 5 ns/cycle) with a Saleae
-capture.
+capture. 200 MHz is the max PRU frequency for AM263x per the
+[PRU-ICSS Feature Comparison](https://www.ti.com/lit/sprac90) app note
+(SPRAC90), "General Specifications > Max Frequency", AM263x column.
 
-Note: all measurements below follow from the 200Mhz PRU clock, 5 ns/cycle
+Note: all measurements below follow from the 200 MHz PRU clock, 5 ns/cycle
 
 ### Instructions used
 
@@ -83,18 +93,11 @@ detection itself adds 0–5 ns of sampling jitter. The firmware term is therefor
 10–15 ns, not a fixed value -- the mirror latency is data-dependent through the
 sampling jitter, not constant.
 
-At the measured 200 MHz PRU clock:
-
-
 This matches the Saleae capture below: of the total 30 ns delta between the
 EPWM edge and the ICL output changing, 10–15 ns is the firmware path and the
 remaining 15–20 ns is fixed hardware delay -- GPI pad/synchronizer input
 latency plus GPO pad output latency, outside the PRU core entirely and not
 reducible by firmware changes.
-
-Firmware (10–15 ns @200MHz): 10-15 ns
-GPI->GPO hardware delay   : 15-20 ns  (remainder, not controllable in software)
-
 
 ### Flow chart
 
@@ -116,18 +119,23 @@ edge-to-mirror delay described above.
 
 ## Steps to Run the Example
 
- 1. Open CCS and import the mirror input example (open-pru\examples\mirror_input) from the Open-pru repo. Make sure to import projects corresponding to r5fss0-0, icss_m0_pru0.
+Build and load instructions (CCS import, building the pru0 and r5f projects, launching the
+debug session and loading the `.out`) are covered by the PRU Getting Started Labs; the
+steps below are specific to this example. Build the pru0 project first so the firmware
+header is generated, then the r5f project `mirror_input_am263px-lp_r5fss0-0_freertos_ti-arm-clang`.
 
- 2. Build the pru0 projects first. This ensures that the header files with the binary for pru0 is generated.
+ 1. Power on the AM263Px Launch Pad and start the example in debug mode (see the Getting
+    Started Labs).
 
- 3. Now build the project mirror_input_am263px-lp_r5fss0-0_freertos_ti-arm-clang (Here after will be called r5f project).
+ Note: on the LP-AM263P the PRU signals are routed to the LaunchPad headers through the board's signal multiplexer, not connected directly. A TCA6416 IO expander (I2C address 0x20, connector LP-E2) sets the multiplexer's control lines — it does not carry the signals themselves. The example configures this routing automatically at startup via the SysConfig-generated board code: `CONFIG_IOEXP0` in `mcuplus/am263px-lp/r5fss0-0_freertos/example.syscfg` sets `PRU_MUX_SEL = 1`, `BP_MUX_SEL = 1` and `PRU_BP_MUX_EN = 1`, which connects the PRU signals to the header pins. If this routing setup fails, the PRU pins still toggle but the signals stay disconnected from the headers.
 
- 4. Power on the AM263Px Launch Pad. It is recommended to go through the "Getting started" section of MCU + SDK if this is your first time working on the launchpad.
- 
- 5. Set up Target configuration window from View>>Target Configuration. Then launch any project target configuration by right clicking on the AM263Px.ccxml file and selecting "launch selected configuration"
+ 2. Provide the EPWM signal to PR0_PRU0_GPIO2 (LaunchPad header pin J4.31) and the input signal to PR0_PRU0_GPIO0 (J4.33), probe PR0_PRU0_GPIO1 (J4.32) to check the mirror output. Keep CMP stable around each EPWM edge; the truth table below is valid under that condition:
 
- 6. From the debug window, select the r5f project and load the corresponding .out file and then press the "Resume" button to start the example in debug mode. 
-  
- 7. Provide the EPWM signal to PR0_PRU0_GPIO2 and the input signal to PR0_PRU0_GPIO0, probe PR0_PRU0_GPIO1 to check the mirror output according to the following truth table:
+| Trigger (EPWM on GPI2) | D (CMP on GPI0) | Q (mirror output on GPO1) |
+| ---------------------- | --------------- | ------------------------- |
+| rising edge            | H               | H                         |
+| rising edge            | L               | L                         |
+| falling edge           | H               | H                         |
+| falling edge           | L               | L                         |
 
-![Truth table for the code logic](images/truth_table.png) 
+At each EPWM edge the PRU samples D and drives Q with it; between edges Q holds its last value. This holds when each trigger pulse is at least 20 ns wide (see the Introduction for why shorter pulses can be missed). Exception at startup: if the trigger is already high when the firmware starts, D is sampled immediately without waiting for a rising edge (see the Introduction).
