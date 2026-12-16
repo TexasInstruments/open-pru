@@ -57,6 +57,11 @@ fir
 multicore_scheduler
 * Makes use of IEP timer along with Task Managers in 6 cores to schedule tasks in 6 cores back to back with no delay in between.
 
+benchmarking/read_latency
+* Measures PRU read latency of 4 to 64 byte reads to PRU subsystem memory and
+  registers, and to SoC MSRAM, using an R5F host to load PRU0 firmware and print
+  results over UART. SoC non-memory targets are not yet implemented.
+
 ## Supported processors per-project
 
 Each project is tested on at least one processor. Many projects can be ported to
@@ -99,4 +104,5 @@ For more information about the PRU features on each processor, refer to app note
 | spi_loopback                    | Y      | Yport  | Yport   | Yport  | N-sw  | Yport |
 | fir                             | Y      | Yport  | Yport   | Yport  | Yport | Yport |
 | multicore_sheduler              | Y      | Npru   | Npru    | Npru   | Npru  | Yport |
+| benchmarking/read_latency       | Y      | Yport  | Yport   | Yport  | Yport | Y     |
 
