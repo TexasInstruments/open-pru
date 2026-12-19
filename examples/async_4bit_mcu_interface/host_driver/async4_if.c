@@ -73,9 +73,28 @@ int32_t Async4If_init(Async4If_Handle *h, void *shm_base)
     return ASYNC4_IF_OK;
 }
 
+int32_t Async4If_reset(Async4If_Handle *h)
+{
+    uint32_t next;
+    int32_t ret;
+
+    if ((h == NULL) || (h->shm == NULL))
+    {
+        return ASYNC4_IF_E_PARAM;
+    }
+    /* Keep counting: every ticket issued before the reset is now at least
+     * ASYNC4_RING_SIZE submissions old, so Async4If_poll() reports it
+     * stale. */
+    next = h->seq + ASYNC4_RING_SIZE;
+    ret = Async4If_init(h, (void *)(uintptr_t)h->shm);
+    h->seq = next;
+    return ret;
+}
+
 int32_t Async4If_isRunning(const Async4If_Handle *h)
 {
-    return ((h != NULL) && (h->shm->fw_id == ASYNC4_FW_ID)) ? 1 : 0;
+    return ((h != NULL) && (h->shm != NULL) &&
+            (h->shm->fw_id == ASYNC4_FW_ID)) ? 1 : 0;
 }
 
 volatile uint8_t *Async4If_pool(const Async4If_Handle *h)
@@ -90,7 +109,7 @@ int32_t Async4If_submit(Async4If_Handle *h, uint8_t cmd, uint16_t buf_offset,
     uint32_t next;
     volatile Async4If_Desc *d;
 
-    if ((h == NULL) || (ticket == NULL))
+    if ((h == NULL) || (h->shm == NULL) || (ticket == NULL))
     {
         return ASYNC4_IF_E_PARAM;
     }
@@ -110,7 +129,7 @@ int32_t Async4If_submit(Async4If_Handle *h, uint8_t cmd, uint16_t buf_offset,
     d->len        = len;
     d->buf_offset = buf_offset;
     d->rsvd1      = 0U;
-    d->seq        = (uint16_t)h->seq;
+    d->seq        = (uint16_t)(h->seq & ASYNC4_SEQ_MASK);
     d->rsvd2      = 0U;
     d->status     = ASYNC4_ST_PENDING;
     ASYNC4_IF_DMB();
@@ -128,7 +147,8 @@ int32_t Async4If_poll(const Async4If_Handle *h, const Async4If_Ticket *ticket)
     uint32_t seq16;
     int32_t ret;
 
-    if ((h == NULL) || (ticket == NULL) || (ticket->slot >= ASYNC4_RING_SIZE))
+    if ((h == NULL) || (h->shm == NULL) || (ticket == NULL) ||
+        (ticket->slot >= ASYNC4_RING_SIZE))
     {
         return ASYNC4_IF_E_PARAM;
     }
@@ -139,13 +159,13 @@ int32_t Async4If_poll(const Async4If_Handle *h, const Async4If_Ticket *ticket)
     {
         return ASYNC4_IF_E_STALE;
     }
-    seq16 = ticket->seq & 0xFFFFU;
+    seq16 = ticket->seq & ASYNC4_SEQ_MASK;
     d = &h->shm->ring[ticket->slot];
     status = d->status;
-    if ((status >> 16) == seq16)
+    if ((status >> ASYNC4_STATUS_SEQ_SHIFT) == seq16)
     {
         /* The PRU wrote this status for this submission */
-        ret = (int32_t)(status & 0xFFU);
+        ret = (int32_t)(status & ASYNC4_STATUS_CODE_MASK);
         ASYNC4_IF_DMB();    /* read data is read only after the status */
     }
     else if ((uint32_t)d->seq == seq16)

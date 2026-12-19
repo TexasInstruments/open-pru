@@ -212,10 +212,13 @@ else if (Async4If_wait(&h, &t, 1000000U) != (int32_t)ASYNC4_ST_OK)
   after it is halted. If you must halt it mid-burst, put the bus pins in a safe
   state from the host (for example pinmux them as inputs, or disable the
   transceiver) before the device can drive D.
-* Call `Async4If_init()` again before every restart. The PRU resumes at the
-  tail it finds. If it was halted after a bus transfer but before it advanced
-  tail, a restart without re-initialising the ring runs that descriptor again,
-  so the device would see that write twice.
+* Call `Async4If_reset()` (or `Async4If_init()`) before every restart. The PRU
+  resumes at the tail it finds. If it was halted after a bus transfer but
+  before it advanced tail, a restart without re-initialising the ring runs
+  that descriptor again, so the device would see that write twice.
+  `Async4If_reset()` also keeps the driver's submission count running, so a
+  ticket issued before the restart polls as `ASYNC4_IF_E_STALE` instead of
+  matching a new transfer in the same slot.
 * A device that holds WAIT_N low no longer blocks the ring: the WAIT_N timeout
   aborts the burst (see Timing). With `WAIT_TIMEOUT_US = 0` the host can only
   detect it with `ASYNC4_IF_E_TIMEOUT` from `Async4If_wait()` and must halt the

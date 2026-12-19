@@ -39,6 +39,12 @@
  *
  * The Shared RAM must be mapped as Device or Strongly-ordered (non-cached)
  * memory in the R5F MPU; the driver orders its accesses with a DMB only.
+ *
+ * Preconditions for every call except Async4If_init(): the handle has been
+ * set up by a successful Async4If_init() and the Shared RAM is still mapped.
+ * The functions return ASYNC4_IF_E_PARAM for a NULL handle, a handle with
+ * no Shared RAM, or a NULL ticket; they cannot detect an uninitialised
+ * (garbage) handle.
  */
 
 #ifndef ASYNC4_IF_H_
@@ -77,14 +83,28 @@ typedef struct
 /*
  * Initialise the header and the ring. Must be called before the PRU is
  * started (the PRU resumes at the tail it finds and never resets it), and
- * again before every restart of the PRU.
- * shm_base: R5F address of the PRU-ICSS Shared RAM.
+ * again before every restart of the PRU (use Async4If_reset() to keep
+ * earlier tickets detectable as stale).
+ * shm_base: R5F address of the PRU-ICSS Shared RAM, not NULL, with at least
+ * ASYNC4_POOL_OFF + ASYNC4_POOL_SIZE + 1 bytes mapped (the whole
+ * ASYNC4_SHM_SIZE on AM261x).
+ * Returns ASYNC4_IF_OK, or ASYNC4_IF_E_PARAM if h or shm_base is NULL.
  *
  *   head = tail = 0, fw_id = 0
  *   for each slot: clear the descriptor, status = ASYNC4_ST_PENDING
  *   DMB
  */
 int32_t Async4If_init(Async4If_Handle *h, void *shm_base);
+
+/*
+ * Re-initialise the ring of an initialised handle before a PRU restart.
+ * Same as Async4If_init() on the same Shared RAM, but the submission count
+ * keeps running, so every ticket issued before the reset polls as
+ * ASYNC4_IF_E_STALE instead of matching a new transfer in the same slot.
+ *
+ *   next = seq + RING_SIZE; Async4If_init(h, h.shm); seq = next
+ */
+int32_t Async4If_reset(Async4If_Handle *h);
 
 /* 1 once the firmware has written ASYNC4_FW_ID, else 0 */
 int32_t Async4If_isRunning(const Async4If_Handle *h);

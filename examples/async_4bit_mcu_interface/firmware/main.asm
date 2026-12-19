@@ -139,6 +139,7 @@ RING_SIZE       .set 16
 RING_MASK       .set 15
 DESC_SHIFT      .set 4              ; 16-byte descriptors
 DESC_STATUS     .set 12             ; offset of the status word in a descriptor
+STATUS_SEQ_SHIFT .set 16            ; status = (seq << STATUS_SEQ_SHIFT) | code
 POOL_OFF        .set 0x0200         ; data pool
 POOL_SIZE       .set 0x4000
 POOL_LOCAL      .set SHM_LOCAL + POOL_OFF   ; PRU local address of the pool
@@ -586,7 +587,7 @@ d_post1:
 ;   Modifies: r0, r1, r10, r31 (HOST_IRQ = 1)
 ;***************************************************************************************
 complete:
-    lsl     r0, r20, 16                     ; seq -> bits 31..16
+    lsl     r0, r20, STATUS_SEQ_SHIFT       ; seq -> bits 31..16
     or      r0, r0, r22
     add     r1, r12, DESC_STATUS
     sbco    &r0, c28, r1, 4
@@ -683,7 +684,8 @@ r_wait1_l:
 ; its idle state (STROBE low, DIR = read, D pads HiZ) and complete the descriptor
 ; with ST_ERR_WAIT. The device sees a STROBE fall while it still holds WAIT_N.
 ;
-;   Modifies: r21, r22, r30
+;   Modifies: r21, r22, r30; then continues in complete, which also modifies
+;   r0, r1, r10 (the tail) and r31 (HOST_IRQ = 1)
 ;***************************************************************************************
 wait_abort:
     ldi     r30, 0                          ; STROBE low, DIR = read

@@ -83,6 +83,11 @@
 #define ASYNC4_CMD_WRITE        (0U)    /* PRU -> device */
 #define ASYNC4_CMD_READ         (1U)    /* device -> PRU */
 
+/* Status word: (seq << ASYNC4_STATUS_SEQ_SHIFT) | code */
+#define ASYNC4_STATUS_SEQ_SHIFT (16U)
+#define ASYNC4_STATUS_CODE_MASK (0xFFU)
+#define ASYNC4_SEQ_MASK         (0xFFFFU)   /* descriptor seq is 16 bits */
+
 #define ASYNC4_ST_PENDING       (0x00U)
 #define ASYNC4_ST_OK            (0x01U)
 #define ASYNC4_ST_ERR_LEN       (0x81U) /* len == 0 or len > MAX_LEN */
