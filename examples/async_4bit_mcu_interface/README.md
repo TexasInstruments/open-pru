@@ -41,9 +41,9 @@ a cycle-level PRU simulator model of the AM261x ICSSM PRU at 200 MHz, against
 a time-based model of the peripheral (setup/hold, output delay, bus release,
 random wait states). See [Validation status](#validation-status).
 
-| Processor | Hardware   | Software                                          |
-| --------- | ---------- | ------------------------------------------------- |
-| AM261x    | FIXME      | Builds with MCU+ SDK 26.01.00.08 tree, PRU CGT 2.3.3 |
+| Processor | Hardware | Software |
+| --------- | -------- | -------- |
+| AM261x    | None: not run on hardware | Simulator only. Build checked with PRU CGT 2.3.3 and MCU+ SDK am261x 11.00.00.29 (`make DEVICE=am261x`), on OpenPRU commit a5cceee8 |
 
 ## Overview
 
@@ -93,7 +93,14 @@ Read  D  ------< valid >---------< valid >---------- ...   device drives after t
   **35 ns for a write and 30 ns for a read** (simulator; 5 ns less if the real
   input path has one more cycle of latency). For a stretched read phase, the
   nibble must be valid on D no later than WAIT_N returns high; the PRU samples
-  one cycle (5 ns) after it sees WAIT_N high.
+  one cycle (5 ns) after it sees WAIT_N high. While WAIT_N is low the PRU
+  checks it every 3 cycles (15 ns), so a stretched phase ends up to 15 ns after
+  WAIT_N returns high.
+* **WAIT_N timeout:** if WAIT_N stays low for `WAIT_TIMEOUT_US` (default
+  100 us), the PRU ends the burst: STROBE low, DIR = read, D pads HiZ. The
+  descriptor completes with `ASYNC4_ST_ERR_WAIT` and the PRU serves the next
+  one. A partly transferred buffer is not retried. `WAIT_TIMEOUT_US = 0` waits
+  forever.
 * **Bursts:** each descriptor is one burst in one direction. STROBE stays low
   between bursts. The first low phase of a burst is at least 50 ns.
 
@@ -145,10 +152,13 @@ describes each one.
 | `MAX_LEN`       | 4096    | largest descriptor length in bytes |
 | `HOST_IRQ`      | 0       | 1: an R31 event after every completion |
 | `HOST_IRQ_EVT`  | 2       | R31 event number (system event 16 + n) |
+| `WAIT_TIMEOUT_US` | 100   | longest WAIT_N stretch of one phase before the burst is aborted; 0 = no limit |
 
 The assembler stops with an error if `RD_SAMPLE_CYC` is outside 2..9, if a
-turnaround gap is too short for the fixed code path, or if `MAX_LEN` is
-outside 1..`ASYNC4_POOL_SIZE`.
+turnaround gap is too short for the fixed code path, if `MAX_LEN` is
+outside 1..`ASYNC4_POOL_SIZE`, if `WAIT_TIMEOUT_US` is outside 0..1000000, or
+if the ring and the pool (plus the one byte the write burst reads ahead) do
+not fit in the 32 KB Shared RAM in that order.
 
 ### Host interface (Shared RAM)
 
@@ -158,8 +168,9 @@ outside 1..`ASYNC4_POOL_SIZE`.
   0x0010 a 16-entry descriptor ring, 0x0200 a 16 KB data pool.
 * Descriptor: `cmd`, `len`, `buf_offset`, `seq`, `status`.
 * The PRU checks `len` (1..`MAX_LEN`), `buf_offset + len` (inside the pool)
-  and `cmd`. A bad descriptor completes with an error status and does not
-  touch the bus.
+  and `cmd`. A bad descriptor completes with an error status
+  (`ASYNC4_ST_ERR_LEN`, `_RANGE` or `_CMD`) and does not touch the bus. A
+  burst aborted by the WAIT_N timeout completes with `ASYNC4_ST_ERR_WAIT`.
 * On completion, the PRU writes `status = (seq << 16) | code` and then
   advances tail. The host detects completion from the status word of its own
   descriptor, so polling late (after later descriptors have completed) still
@@ -182,9 +193,37 @@ Async4If_Ticket t;
 Async4If_init(&h, sharedRamBase);           /* before the PRU starts */
 /* ... load and run PRU0 ... */
 memcpy((void *)Async4If_pool(&h), txData, 64);
-Async4If_submit(&h, ASYNC4_CMD_WRITE, 0, 64, &t);
-if (Async4If_wait(&h, &t, 1000000U) != (int32_t)ASYNC4_ST_OK) { /* error */ }
+if (Async4If_submit(&h, ASYNC4_CMD_WRITE, 0, 64, &t) != ASYNC4_IF_OK)
+{
+    /* ring full (ASYNC4_IF_E_FULL): t is not valid; wait and retry */
+}
+else if (Async4If_wait(&h, &t, 1000000U) != (int32_t)ASYNC4_ST_OK)
+{
+    /* error status, ASYNC4_IF_E_TIMEOUT or ASYNC4_IF_E_STALE */
+}
 ```
+
+**Stopping and restarting PRU0:**
+
+* Stop PRU0 only when the ring is empty (all tickets complete, tail ==
+  head). The PRU then waits in its dispatcher with the bus idle: STROBE low,
+  DIR = read, D pads HiZ. Halting it inside a burst leaves STROBE, DIR and, in
+  a write, the D pads in their last state; the firmware cannot change the pins
+  after it is halted. If you must halt it mid-burst, put the bus pins in a safe
+  state from the host (for example pinmux them as inputs, or disable the
+  transceiver) before the device can drive D.
+* Call `Async4If_init()` again before every restart. The PRU resumes at the
+  tail it finds. If it was halted after a bus transfer but before it advanced
+  tail, a restart without re-initialising the ring runs that descriptor again,
+  so the device would see that write twice.
+* A device that holds WAIT_N low no longer blocks the ring: the WAIT_N timeout
+  aborts the burst (see Timing). With `WAIT_TIMEOUT_US = 0` the host can only
+  detect it with `ASYNC4_IF_E_TIMEOUT` from `Async4If_wait()` and must halt the
+  PRU as above.
+
+**Stale tickets:** the descriptor carries a 16-bit sequence number, but the
+driver keeps a 32-bit count, so `Async4If_poll()` returns `ASYNC4_IF_E_STALE`
+for any ticket whose slot has been reused, however many submissions ago.
 
 The driver uses only C99 and a `dmb` barrier. Map the Shared RAM as Device or
 Strongly-ordered memory in the R5F MPU.
@@ -216,6 +255,14 @@ Validated in simulation only:
   phases: 0 data mismatches, 0 bus contention, 0 floating samples, 0
   setup/hold violations.
 * Bad descriptors complete with an error status and make no STROBE edges.
+* WAIT_N held low at each of the five WAIT_N polls (three in the write burst,
+  two in the read burst, both `EXT_XCVR` values): the burst ends within 0.1 us
+  after `WAIT_TIMEOUT_US` (tested with 5 us and the default 100 us), the bus is
+  left idle with no contention, the descriptor completes with
+  `ASYNC4_ST_ERR_WAIT`, and the next descriptor runs with 10-cycle phases. With
+  `WAIT_TIMEOUT_US = 0`, a 20 us stretch completes normally. The timing
+  figures above are unchanged by the timeout, because a poll that sees WAIT_N
+  high is still one cycle.
 * Broken variants are caught: no HiZ write (contention), one NOP too many
   (55 ns phases), no CTPPR0 write (the ring is never served), T_OE of 40 ns
   with the default gaps (contention and a floating sample), and a device

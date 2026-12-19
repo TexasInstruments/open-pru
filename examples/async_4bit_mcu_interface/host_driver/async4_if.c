@@ -33,8 +33,11 @@
 #include <stddef.h>
 #include "async4_if.h"
 
-/* Data memory barrier: orders the descriptor stores before the head store */
+/* Data memory barrier: orders the descriptor stores before the head store.
+ * Can be overridden at build time (for example for a host-side unit test). */
+#ifndef ASYNC4_IF_DMB
 #define ASYNC4_IF_DMB()     __asm__ volatile ("dmb" ::: "memory")
+#endif
 
 int32_t Async4If_init(Async4If_Handle *h, void *shm_base)
 {
@@ -100,14 +103,14 @@ int32_t Async4If_submit(Async4If_Handle *h, uint8_t cmd, uint16_t buf_offset,
     /* The pool payload (writes) and this descriptor must be visible to the
      * PRU before head moves. */
     ASYNC4_IF_DMB();
-    h->seq = (uint16_t)(h->seq + 1U);
+    h->seq = h->seq + 1U;
     d = &h->shm->ring[slot];
     d->cmd        = cmd;
     d->rsvd0      = 0U;
     d->len        = len;
     d->buf_offset = buf_offset;
     d->rsvd1      = 0U;
-    d->seq        = h->seq;
+    d->seq        = (uint16_t)h->seq;
     d->rsvd2      = 0U;
     d->status     = ASYNC4_ST_PENDING;
     ASYNC4_IF_DMB();
@@ -122,21 +125,30 @@ int32_t Async4If_poll(const Async4If_Handle *h, const Async4If_Ticket *ticket)
 {
     volatile const Async4If_Desc *d;
     uint32_t status;
+    uint32_t seq16;
     int32_t ret;
 
     if ((h == NULL) || (ticket == NULL) || (ticket->slot >= ASYNC4_RING_SIZE))
     {
         return ASYNC4_IF_E_PARAM;
     }
+    /* The 16-bit sequence in the descriptor repeats every 65536 submissions,
+     * so decide staleness from the 32-bit count first: submission n + 16
+     * reuses the slot of submission n. */
+    if ((uint32_t)(h->seq - ticket->seq) >= ASYNC4_RING_SIZE)
+    {
+        return ASYNC4_IF_E_STALE;
+    }
+    seq16 = ticket->seq & 0xFFFFU;
     d = &h->shm->ring[ticket->slot];
     status = d->status;
-    if ((status >> 16) == (uint32_t)ticket->seq)
+    if ((status >> 16) == seq16)
     {
         /* The PRU wrote this status for this submission */
         ret = (int32_t)(status & 0xFFU);
         ASYNC4_IF_DMB();    /* read data is read only after the status */
     }
-    else if (d->seq == ticket->seq)
+    else if ((uint32_t)d->seq == seq16)
     {
         ret = (int32_t)ASYNC4_ST_PENDING;
     }

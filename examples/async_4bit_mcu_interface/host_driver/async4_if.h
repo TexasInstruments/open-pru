@@ -63,20 +63,26 @@ typedef struct
     volatile Async4If_Shm *shm;     /* header and ring */
     volatile uint8_t      *pool;    /* data pool */
     uint32_t               head;    /* host copy of head */
-    uint16_t               seq;     /* last sequence number used */
+    uint32_t               seq;     /* submissions since init; the low 16
+                                     * bits go in the descriptor */
 } Async4If_Handle;
 
 /* Identifies one submitted descriptor */
 typedef struct
 {
     uint32_t slot;
-    uint16_t seq;
+    uint32_t seq;      /* Async4If_Handle.seq of this submission */
 } Async4If_Ticket;
 
 /*
  * Initialise the header and the ring. Must be called before the PRU is
- * started (the PRU resumes at the tail it finds and never resets it).
+ * started (the PRU resumes at the tail it finds and never resets it), and
+ * again before every restart of the PRU.
  * shm_base: R5F address of the PRU-ICSS Shared RAM.
+ *
+ *   head = tail = 0, fw_id = 0
+ *   for each slot: clear the descriptor, status = ASYNC4_ST_PENDING
+ *   DMB
  */
 int32_t Async4If_init(Async4If_Handle *h, void *shm_base);
 
@@ -91,6 +97,16 @@ volatile uint8_t *Async4If_pool(const Async4If_Handle *h);
  * the pool at buf_offset. Returns ASYNC4_IF_E_FULL if the ring is full.
  * The driver does not check len against the firmware's MAX_LEN or the pool
  * bounds on purpose: the PRU validates every descriptor itself.
+ * The ticket is written only when the call returns ASYNC4_IF_OK.
+ *
+ *   if (head + 1) % RING_SIZE == tail: return ASYNC4_IF_E_FULL
+ *   DMB                          (payload visible before the descriptor)
+ *   seq = seq + 1
+ *   ring[head] = {cmd, len, buf_offset, seq & 0xFFFF,
+ *                 status = ASYNC4_ST_PENDING}
+ *   DMB                          (descriptor visible before head)
+ *   head = (head + 1) % RING_SIZE; publish head
+ *   ticket = {slot, seq}
  */
 int32_t Async4If_submit(Async4If_Handle *h, uint8_t cmd, uint16_t buf_offset,
                         uint16_t len, Async4If_Ticket *ticket);
@@ -100,10 +116,24 @@ int32_t Async4If_submit(Async4If_Handle *h, uint8_t cmd, uint16_t buf_offset,
  * ASYNC4_ST_ERR_* code (all >= 0), or ASYNC4_IF_E_STALE if the slot has
  * been reused by a later submission. Correct however late it is called,
  * as long as the slot has not been reused.
+ *
+ *   if h.seq - ticket.seq >= RING_SIZE: return ASYNC4_IF_E_STALE
+ *   status = ring[slot].status
+ *   if status >> 16 == ticket.seq & 0xFFFF:
+ *       DMB; return status & 0xFF      (read data valid after this)
+ *   if ring[slot].seq == ticket.seq & 0xFFFF: return ASYNC4_ST_PENDING
+ *   return ASYNC4_IF_E_STALE
  */
 int32_t Async4If_poll(const Async4If_Handle *h, const Async4If_Ticket *ticket);
 
-/* Poll until the ticket completes or max_polls polls have been made */
+/*
+ * Poll until the ticket completes or max_polls polls have been made.
+ * Returns the completion code, ASYNC4_IF_E_STALE, or ASYNC4_IF_E_TIMEOUT.
+ *
+ *   repeat up to max_polls times:
+ *       st = Async4If_poll(); if st != ASYNC4_ST_PENDING: return st
+ *   return ASYNC4_IF_E_TIMEOUT
+ */
 int32_t Async4If_wait(const Async4If_Handle *h, const Async4If_Ticket *ticket,
                       uint32_t max_polls);
 

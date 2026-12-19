@@ -90,7 +90,7 @@ For more information about the PRU features on each processor, refer to app note
 
 | Project                         | am243x | am261x | am263px | am263x | am62x | am64x |
 | ------------------------------- | ------ | ------ | ------- | ------ | ----- | ----- |
-| async_4bit_mcu_interface        | FIXME  | Y      | FIXME   | FIXME  | FIXME | FIXME |
+| async_4bit_mcu_interface        | Yport  | Y      | Yport   | Yport  | FIXME <!-- FIXME: am62x not checked: the host driver is written for an R5F; a Linux or M4F host needs its own Shared RAM mapping and barrier --> | Yport |
 | custom_frequency_generator      | Y      | Yport  | Yport   | Yport  | Yport | Yport |
 | empty                           | Y      | Y      | Y       | Y      | Y     | Y     |
 | empty_c                         | Y      | Y      | Y       | Y      | Y     | Y     |

@@ -56,6 +56,9 @@
  *    descriptor, not from tail.
  *  - Start-up: the host initialises the whole header and ring (head = tail =
  *    0) before it starts the PRU. The PRU resumes at the tail it finds.
+ *  - Restart: initialise the ring again before every PRU restart. A PRU
+ *    stopped after a bus transfer but before it advanced tail would
+ *    otherwise run that descriptor again.
  */
 
 #ifndef ASYNC4_IF_ABI_H_
@@ -71,6 +74,7 @@
 #define ASYNC4_DESC_SIZE        (16U)
 #define ASYNC4_POOL_OFF         (0x0200U)
 #define ASYNC4_POOL_SIZE        (0x4000U)
+#define ASYNC4_SHM_SIZE         (0x8000U)   /* AM261x ICSSM Shared RAM */
 /* Default MAX_LEN of the firmware; a firmware built with another MAX_LEN
  * rejects longer descriptors with ASYNC4_ST_ERR_LEN. */
 #define ASYNC4_MAX_LEN          (4096U)
@@ -82,8 +86,9 @@
 #define ASYNC4_ST_PENDING       (0x00U)
 #define ASYNC4_ST_OK            (0x01U)
 #define ASYNC4_ST_ERR_LEN       (0x81U) /* len == 0 or len > MAX_LEN */
-#define ASYNC4_ST_ERR_RANGE     (0x82U) /* buf_offset + len > ASYNC4_POOL_SIZE */
+#define ASYNC4_ST_ERR_RANGE     (0x82U) /* buf_offset + len > POOL_SIZE */
 #define ASYNC4_ST_ERR_CMD       (0x83U) /* unknown cmd */
+#define ASYNC4_ST_ERR_WAIT      (0x84U) /* WAIT_N low for WAIT_TIMEOUT_US */
 
 /* One ring entry (16 bytes, little endian) */
 typedef struct
@@ -108,9 +113,15 @@ typedef struct
 } Async4If_Shm;
 
 /* Compile-time layout checks (C99) */
-typedef char Async4If_descSizeCheck[(sizeof(Async4If_Desc) == ASYNC4_DESC_SIZE) ? 1 : -1];
-typedef char Async4If_ringOffCheck[(sizeof(Async4If_Shm) ==
-    (ASYNC4_OFF_RING + (ASYNC4_RING_SIZE * ASYNC4_DESC_SIZE))) ? 1 : -1];
-typedef char Async4If_poolOffCheck[(sizeof(Async4If_Shm) <= ASYNC4_POOL_OFF) ? 1 : -1];
+typedef char Async4If_descSizeCheck[
+    (sizeof(Async4If_Desc) == ASYNC4_DESC_SIZE) ? 1 : -1];
+typedef char Async4If_ringOffCheck[
+    (sizeof(Async4If_Shm) ==
+     (ASYNC4_OFF_RING + (ASYNC4_RING_SIZE * ASYNC4_DESC_SIZE))) ? 1 : -1];
+typedef char Async4If_poolOffCheck[
+    (sizeof(Async4If_Shm) <= ASYNC4_POOL_OFF) ? 1 : -1];
+/* + 1: the PRU write burst reads one byte past the end of its buffer */
+typedef char Async4If_poolEndCheck[
+    ((ASYNC4_POOL_OFF + ASYNC4_POOL_SIZE + 1U) <= ASYNC4_SHM_SIZE) ? 1 : -1];
 
 #endif /* ASYNC4_IF_ABI_H_ */

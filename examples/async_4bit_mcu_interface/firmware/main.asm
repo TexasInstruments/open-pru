@@ -25,6 +25,9 @@
 ;     WAIT_N is polled in the cycle before the end of each high phase (write)
 ;            or the cycle before the read sample (read). See README.md for the
 ;            latest time after STROBE rises that a device may assert it.
+;            If WAIT_N stays low for WAIT_TIMEOUT_US, the PRU ends the burst
+;            (STROBE low, DIR = read, D pads HiZ) and completes the descriptor
+;            with ST_ERR_WAIT.
 ;     STROBE idles low between bursts.
 ;
 ;   Build options (clpru -D / --asm_define, or the defaults below):
@@ -42,6 +45,8 @@
 ;     MAX_LEN        largest descriptor length in bytes, 1..POOL_SIZE (4096)
 ;     HOST_IRQ       1: signal the host on every completion (0)
 ;     HOST_IRQ_EVT   R31 event number 0..15 used when HOST_IRQ = 1 (2)
+;     WAIT_TIMEOUT_US  longest WAIT_N stretch of one phase, in us, before the
+;                    burst is aborted (100). 0 = wait forever.
 ;
 ;   Pin map: the single place for bit numbers is the "Pin map" block below.
 ;     D[3:0] must be R30/R31 bits 3..0; STROBE and DIR must be in R30 bits 4..7,
@@ -50,7 +55,7 @@
 ;   Shared RAM ABI: see ../include/async4_if_abi.h (the values below must match).
 ;
 ;   Registers:
-;     r0, r1   scratch, delay counter (r1)
+;     r0, r1   scratch, delay and WAIT_N timeout counter (r1)
 ;     r10      tail (ring index the PRU serves next)
 ;     r11      head (ring index the host writes next)
 ;     r12      C28 offset of the current descriptor
@@ -108,6 +113,9 @@ HOST_IRQ        .set 0
     .if !$isdefed("HOST_IRQ_EVT")
 HOST_IRQ_EVT    .set 2
     .endif
+    .if !$isdefed("WAIT_TIMEOUT_US")
+WAIT_TIMEOUT_US .set 100
+    .endif
 
 ;---------------------------------------------------------------------------------------
 ; Pin map (R30 = GPO, R31 = GPI of PRU0)
@@ -122,6 +130,7 @@ DIRW_B0         .set (1 << DIR_BIT) ; R30.b0 bits that go with a write nibble
 ; Shared RAM ABI (must match ../include/async4_if_abi.h)
 ;---------------------------------------------------------------------------------------
 SHM_LOCAL       .set 0x00010000     ; PRU-ICSS Shared RAM, PRU local address
+SHM_SIZE        .set 0x8000         ; AM261x ICSSM Shared RAM: 32 KB
 OFF_HEAD        .set 0x00           ; u32 written by the host
 OFF_TAIL        .set 0x04           ; u32 written by the PRU
 OFF_FW_ID       .set 0x08           ; u32 written by the PRU once it runs
@@ -140,6 +149,7 @@ ST_OK           .set 0x01
 ST_ERR_LEN      .set 0x81           ; len == 0 or len > MAX_LEN
 ST_ERR_RANGE    .set 0x82           ; buf_offset + len > POOL_SIZE
 ST_ERR_CMD      .set 0x83           ; unknown command
+ST_ERR_WAIT     .set 0x84           ; WAIT_N held low for WAIT_TIMEOUT_US
 
 ;---------------------------------------------------------------------------------------
 ; Registers
@@ -174,6 +184,10 @@ XW_PAD          .set DRV_CYC - 2    ; after MOV (DIR -> write), before QBA (1)
 XR_PAD          .set OE_CYC - 2     ; after CLR (DIR -> read), before QBA (1)
 RS_PRE          .set RD_SAMPLE_CYC - 2  ; high phase: cycles before the WAIT_N poll
 RS_POST         .set 9 - RD_SAMPLE_CYC  ; high phase: cycles after the sample
+; WAIT_N timeout: the out-of-line wait loop takes 3 cycles per pass
+WAIT_TO_LOOPS   .set (WAIT_TIMEOUT_US * CLK_MHZ + 2) / 3
+; main clears r0..r29 (r30 and r31 are the GPO and GPI)
+ZERO_BYTES      .set 30 * 4
 
     .if (RD_SAMPLE_CYC < 2) | (RD_SAMPLE_CYC > 9)
     .emsg "RD_SAMPLE_CYC must be 2..9"
@@ -183,6 +197,16 @@ RS_POST         .set 9 - RD_SAMPLE_CYC  ; high phase: cycles after the sample
     .endif
     .if (MAX_LEN < 1) | (MAX_LEN > POOL_SIZE)
     .emsg "MAX_LEN must be 1..POOL_SIZE"
+    .endif
+    .if (OFF_RING + (RING_SIZE << DESC_SHIFT)) > POOL_OFF
+    .emsg "the descriptor ring overlaps the pool: raise POOL_OFF"
+    .endif
+    ; + 1: the write burst reads one byte past the end of its buffer
+    .if (POOL_OFF + POOL_SIZE + 1) > SHM_SIZE
+    .emsg "the pool (plus one read-ahead byte) must fit in Shared RAM"
+    .endif
+    .if (WAIT_TIMEOUT_US < 0) | (WAIT_TIMEOUT_US > 1000000)
+    .emsg "WAIT_TIMEOUT_US must be 0..1000000"
     .endif
 
 ; Exact delays. Each block below burns exactly N cycles (N >= 0) for one of the
@@ -209,9 +233,17 @@ RS_POST_R       .set RS_POST - RS_POST_E
 ;
 ;   The host must initialise the ring (head = tail = 0, statuses cleared) before it
 ;   starts this PRU. The PRU resumes at the tail value it finds and never resets it.
+;
+;   main is the linker entry point (--entry_point=main in the makefile and the
+;   projectspec, as in the other OpenPRU examples), so it keeps that name rather
+;   than an FN_ prefix. The labels after it are local branch targets of the same
+;   routine, which never returns.
+;
+;   Modifies: r0-r29 (cleared), r30; sets r10, r21, r24-r29 for the routines below
 ;***************************************************************************************
+    .asmfunc
 main:
-    zero    &r0, 120
+    zero    &r0, ZERO_BYTES                 ; r0..r29
 
     ; C28 -> Shared RAM before any C28 access (CTPPR0.c28_pointer resets to 0,
     ; which would point C28 at this PRU's own Data RAM).
@@ -245,6 +277,11 @@ main:
 ;   status = (seq << 16) | code, written by the PRU before it advances tail.
 ;   A descriptor that fails validation completes with an error code and does not
 ;   touch the bus.
+;
+;   Modifies: r0, r11, r12, r14, r15, r18-r20, r22
+;
+;   INTENTIONALLY_UNBOUNDED_LOOP: poll waits for the host as long as the ring is
+;   empty; this is the PRU's idle state.
 ;***************************************************************************************
 poll:
     lbco    &r11, c28, OFF_HEAD, 4
@@ -282,8 +319,13 @@ poll:
 ;   Every phase is exactly 10 cycles, LBBO from Shared RAM counted as 3 cycles.
 ;   Spare cycles: 8 in the low-nibble low phase, 8 in each high phase (7 in the
 ;   second), 0 in the high-nibble low phase.
-;   The load in c21 of the last byte reads one byte past the buffer (inside the
-;   pool region of Shared RAM); the value is not used.
+;   The load in c21 of the last byte reads one byte past the buffer; the value is
+;   not used. For a buffer that ends at the end of the pool that byte is at
+;   POOL_OFF + POOL_SIZE, which the build checks above keep inside Shared RAM.
+;   A WAIT_N poll that sees WAIT_N low branches to an out-of-line wait loop (see
+;   "WAIT_N wait loops"); the in-line path is the same 1 cycle either way.
+;
+;   Modifies: r1, r14-r17, r21, r30
 ;***************************************************************************************
 do_write:
     lbbo    &r16.b0, r15, 0, 1
@@ -365,7 +407,8 @@ w_rise0:
     nop                                     ; c17
     nop                                     ; c18
 w_poll0:
-    qbbc    w_poll0, r31, WAITN_BIT         ; c19 stretch while WAIT_N = 0
+    qbbc    w_wait0, r31, WAITN_BIT         ; c19 stretch while WAIT_N = 0
+w_rel0:
     mov     r30.b0, r17.b1                  ; c20 high nibble, STROBE fall
     lbbo    &r16.b0, r15, 0, 1              ; c21-c23 next byte
     add     r15, r15, 1                     ; c24
@@ -384,7 +427,8 @@ w_poll0:
     nop                                     ; c37
     nop                                     ; c38
 w_poll1:
-    qbbc    w_poll1, r31, WAITN_BIT         ; c39
+    qbbc    w_wait1, r31, WAITN_BIT         ; c39
+w_rel1:
     mov     r30.b0, r17.b0                  ; c40 next low nibble, STROBE fall
     qba     w_l0                            ; c41
 w_last:
@@ -396,7 +440,8 @@ w_last:
     nop                                     ; c37
     nop                                     ; c38
 w_poll2:
-    qbbc    w_poll2, r31, WAITN_BIT         ; c39
+    qbbc    w_wait2, r31, WAITN_BIT         ; c39
+w_rel2:
     clr     r30, r30, STB_BIT               ; c40 final STROBE fall
     qba     complete
 
@@ -409,6 +454,9 @@ w_poll2:
 ;     c30    STROBE rise
 ;     c29+S  WAIT_N poll   c30+S  sample      c40    STROBE fall, c41 loop
 ;   Every phase is exactly 10 cycles. The first byte enters at r_rise0.
+;   WAIT_N polls branch to the out-of-line wait loops as in the write burst.
+;
+;   Modifies: r1, r14-r17, r21, r30
 ;***************************************************************************************
 do_read:
     qbeq    r_rise0, r21, DIR_READ
@@ -472,7 +520,7 @@ d_pre0:
     qbne    d_pre0, r1, 0
     .endif
 r_poll0:
-    qbbc    r_poll0, r31, WAITN_BIT         ; c9+S
+    qbbc    r_wait0, r31, WAITN_BIT         ; c9+S
 r_samp0:
     and     r16.b0, r31.b0, D_MASK          ; c10+S low nibble
     .if (RS_POST >= 1) * (RS_POST_E == 1)
@@ -511,7 +559,7 @@ d_pre1:
     qbne    d_pre1, r1, 0
     .endif
 r_poll1:
-    qbbc    r_poll1, r31, WAITN_BIT         ; c29+S
+    qbbc    r_wait1, r31, WAITN_BIT         ; c29+S
 r_samp1:
     and     r17.b0, r31.b0, D_MASK          ; c30+S high nibble
     .if (RS_POST >= 1) * (RS_POST_E == 1)
@@ -534,6 +582,8 @@ d_post1:
 
 ;***************************************************************************************
 ; complete: status word, then tail, then the optional host event
+;
+;   Modifies: r0, r1, r10, r31 (HOST_IRQ = 1)
 ;***************************************************************************************
 complete:
     lsl     r0, r20, 16                     ; seq -> bits 31..16
@@ -547,3 +597,100 @@ complete:
     ldi     r31, R31_IRQ_VAL
     .endif
     qba     poll
+
+;***************************************************************************************
+; WAIT_N wait loops (out of line, entered only while the device holds WAIT_N low)
+;
+;   One loop per poll site. Each pass is 3 cycles (QBBS, SUB, QBNE), so the PRU
+;   sees WAIT_N go high within 3 cycles and branches back to the instruction after
+;   its poll. After WAIT_TO_LOOPS passes (WAIT_TIMEOUT_US) it aborts the burst.
+;   With WAIT_TIMEOUT_US = 0 each loop is a 2-cycle wait with no limit.
+;
+;   Modifies: r1
+;***************************************************************************************
+w_wait0:
+    .if WAIT_TO_LOOPS > 0
+    ldi32   r1, WAIT_TO_LOOPS
+    .endif
+w_wait0_l:
+    qbbs    w_rel0, r31, WAITN_BIT
+    .if WAIT_TO_LOOPS > 0
+    sub     r1, r1, 1
+    qbne    w_wait0_l, r1, 0
+    qba     wait_abort
+    .else
+    qba     w_wait0_l                       ; INTENTIONALLY_UNBOUNDED_LOOP
+    .endif
+
+w_wait1:
+    .if WAIT_TO_LOOPS > 0
+    ldi32   r1, WAIT_TO_LOOPS
+    .endif
+w_wait1_l:
+    qbbs    w_rel1, r31, WAITN_BIT
+    .if WAIT_TO_LOOPS > 0
+    sub     r1, r1, 1
+    qbne    w_wait1_l, r1, 0
+    qba     wait_abort
+    .else
+    qba     w_wait1_l                       ; INTENTIONALLY_UNBOUNDED_LOOP
+    .endif
+
+w_wait2:
+    .if WAIT_TO_LOOPS > 0
+    ldi32   r1, WAIT_TO_LOOPS
+    .endif
+w_wait2_l:
+    qbbs    w_rel2, r31, WAITN_BIT
+    .if WAIT_TO_LOOPS > 0
+    sub     r1, r1, 1
+    qbne    w_wait2_l, r1, 0
+    qba     wait_abort
+    .else
+    qba     w_wait2_l                       ; INTENTIONALLY_UNBOUNDED_LOOP
+    .endif
+
+r_wait0:
+    .if WAIT_TO_LOOPS > 0
+    ldi32   r1, WAIT_TO_LOOPS
+    .endif
+r_wait0_l:
+    qbbs    r_samp0, r31, WAITN_BIT
+    .if WAIT_TO_LOOPS > 0
+    sub     r1, r1, 1
+    qbne    r_wait0_l, r1, 0
+    qba     wait_abort
+    .else
+    qba     r_wait0_l                       ; INTENTIONALLY_UNBOUNDED_LOOP
+    .endif
+
+r_wait1:
+    .if WAIT_TO_LOOPS > 0
+    ldi32   r1, WAIT_TO_LOOPS
+    .endif
+r_wait1_l:
+    qbbs    r_samp1, r31, WAITN_BIT
+    .if WAIT_TO_LOOPS > 0
+    sub     r1, r1, 1
+    qbne    r_wait1_l, r1, 0
+    qba     wait_abort
+    .else
+    qba     r_wait1_l                       ; INTENTIONALLY_UNBOUNDED_LOOP
+    .endif
+
+;***************************************************************************************
+; wait_abort: WAIT_N stayed low for WAIT_TIMEOUT_US. End the burst with the bus in
+; its idle state (STROBE low, DIR = read, D pads HiZ) and complete the descriptor
+; with ST_ERR_WAIT. The device sees a STROBE fall while it still holds WAIT_N.
+;
+;   Modifies: r21, r22, r30
+;***************************************************************************************
+wait_abort:
+    ldi     r30, 0                          ; STROBE low, DIR = read
+    ldi     r21, DIR_READ
+    .if EXT_XCVR == 0
+    sbbo    &r25, r24, 0, 4                 ; D pads HiZ
+    .endif
+    ldi     r22, ST_ERR_WAIT
+    qba     complete
+    .endasmfunc
