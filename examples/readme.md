@@ -7,6 +7,11 @@ This directory contains example PRU projects.
 
 ## Projects
 
+async_4bit_mcu_interface
+* PRU as host of an asynchronous 4-bit strobe/DIR/WAIT bus to an MCU, FPGA
+  or ASIC peripheral. The R5F queues transfers in a descriptor ring in Shared
+  RAM
+
 custom_frequency_generator
 * Generate a square wave with a configurable average clock frequency
 
@@ -85,6 +90,7 @@ For more information about the PRU features on each processor, refer to app note
 
 | Project                         | am243x | am261x | am263px | am263x | am62x | am64x |
 | ------------------------------- | ------ | ------ | ------- | ------ | ----- | ----- |
+| async_4bit_mcu_interface        | FIXME  | Y      | FIXME   | FIXME  | FIXME | FIXME |
 | custom_frequency_generator      | Y      | Yport  | Yport   | Yport  | Yport | Yport |
 | empty                           | Y      | Y      | Y       | Y      | Y     | Y     |
 | empty_c                         | Y      | Y      | Y       | Y      | Y     | Y     |
