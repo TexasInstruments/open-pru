@@ -9,6 +9,7 @@
 [Checking out a specific release](#checking-out-a-specific-release)  
 [Compatible versions of CCS & other tools](#compatible-versions-of-ccs--other-tools)  
 [All Release Notes](#all-release-notes)  
+[v2026.03.00](#v20260300),
 [v2026.02.00](#v20260200),
 [v2026.01.00](#v20260100),
 [v2026.00.00](#v20260000),
@@ -18,9 +19,6 @@ The open-pru repo does not have official software releases like the TI SDKs.
 
 Instead, we will regularly update the open-pru repo. When the repo has
 been significantly changed, we will add a new tag to the main branch.
-
-Starting with v2026.02.00, academy links are in the top-level README.md instead
-of specific release notes.
 
 ## Checking out a specific release
 
@@ -43,6 +41,32 @@ Use the CCS and tool versions listed in
 repo is checked out to the specific release tag that you are using.
 
 ## All Release Notes
+
+### v2026.03.00
+
+#### Major Updates
+
+* makefile: `syscfg-gui` target supports SysConfig 1.26.0 and later [1]
+  * The SysConfig GUI application moved starting with 1.26.0. The previous MCU+
+    `syscfg-gui` command fails with "Failed to load extension from:
+    <sysconfig_install_dir>. Manifest file is missing or unreadable"
+  * `syscfg-gui` now matches the latest MCU+ SDKs by launching SysConfig through
+    the launch script that ships with SysConfig. Older SysConfig versions
+    continue to work
+  * New `imports.mak.default` variables: `SCRIPT_EXT`, `SYSCFG_GUI_SCRIPT`
+
+[1]
+* `imports.mak` is not tracked by git, so pulling this update does not modify
+  an existing `imports.mak`. Copy these lines from `imports.mak.default` into
+  your `imports.mak`, or `make syscfg-gui` fails with any SysConfig version:
+  * `SCRIPT_EXT=bat` in the Windows section
+  * `export SCRIPT_EXT=sh` in the Linux section
+  * `SYSCFG_GUI_SCRIPT=$(SYSCFG_PATH)/sysconfig_gui.$(SCRIPT_EXT)`
+* To use SysConfig 1.26.0 or later with OpenPRU v2026.02.00 and earlier,
+  override the SysConfig paths on the command line:
+  ```
+  make -C <project>/ti-arm-clang syscfg-gui SYSCFG_NWJS=<sysconfig_install_dir>/nw/nw SYSCFG_PATH=<sysconfig_install_dir>/app
+  ```
 
 ### v2026.02.00
 
