@@ -14,8 +14,11 @@ Targets in the region table (`mcuplus/soc/pru_regions_am64x_am243x.h`):
   included only when `PRU_BENCH_INCLUDE_PERIPHERALS` is set. Some reads have
   side effects.
 - SoC memory: MSRAM banks 0 to 7
-- SoC non-memory targets: not implemented. `PRU_BENCH_INCLUDE_SOC_RESOURCES`
-  is set to 0 and the config header rejects 1 with `#error`.
+- SoC non-memory targets: the GPIO input data register (`GPIO_IN_DATA01`, 4-byte
+  reads only) of MAIN domain GPIO0, MAIN domain GPIO1, and MCU domain MCU_GPIO0.
+  Included when `PRU_BENCH_INCLUDE_SOC_RESOURCES` is 1, which is the default for
+  AM243x and AM64x in `read_latency_example.c`. Other SoC targets (DDR, OCMC,
+  other peripherals) are not implemented.
 
 Benchmark source files:
 - `mcuplus/read_latency_example.c` — R5F host application

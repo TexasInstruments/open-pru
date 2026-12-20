@@ -77,8 +77,13 @@
 #endif
 
 /*******************************************************************************
- *  SoC resources outside the ICSSG (DDR, OCMC, peripherals, ...)
- *  Not implemented yet. Reserved so the switch name is stable.
+ *  SoC resources outside the ICSSG
+ *    0 : not included
+ *    1 : included. Today this is the GPIO input data registers (AM64x/AM243x:
+ *        MAIN GPIO0, MAIN GPIO1, MCU_GPIO0). DDR, OCMC and other peripherals
+ *        are not implemented yet.
+ *  The AM64x/AM243x host application (read_latency_example.c) defaults this
+ *  to 1 before including this header.
  ******************************************************************************/
 #ifndef PRU_BENCH_INCLUDE_SOC_RESOURCES
 #define PRU_BENCH_INCLUDE_SOC_RESOURCES (0)
@@ -98,10 +103,6 @@
     (PRU_BENCH_ICSSG_SEL != PRU_BENCH_ICSSG1_ONLY) && \
     (PRU_BENCH_ICSSG_SEL != PRU_BENCH_ICSSG_BOTH)
 #error "PRU_BENCH_ICSSG_SEL must be PRU_BENCH_ICSSG0_ONLY, PRU_BENCH_ICSSG1_ONLY or PRU_BENCH_ICSSG_BOTH"
-#endif
-
-#if (PRU_BENCH_INCLUDE_SOC_RESOURCES != 0)
-#error "PRU_BENCH_INCLUDE_SOC_RESOURCES is not implemented yet"
 #endif
 
 #define PRU_BENCH_USE_ICSSG0 \

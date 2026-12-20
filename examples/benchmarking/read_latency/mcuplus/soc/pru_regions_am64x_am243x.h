@@ -114,6 +114,23 @@
     X("MSRAM_BANK7", 0x701C0000U, 0x40000U, 0x100U, 64U)
 
 /*******************************************************************************
+ *  GPIO modules (SoC resources outside the ICSSG, SoC address map only)
+ *  Each module has a 256 byte register region (TRM chapter 2, memory map).
+ *  The read offset 0x20 is GPIO_IN_DATA01, the register a core reads to see
+ *  the pin levels of banks 0 and 1. Only 4 byte reads are allowed: the other
+ *  registers in the region are not benchmarked.
+ *    GPIO0     (MAIN domain) 0x00600000
+ *    GPIO1     (MAIN domain) 0x00601000
+ *    MCU_GPIO0 (MCU domain)  0x04201000
+ ******************************************************************************/
+#define GPIO_IN_DATA01_OFFSET   0x20U
+
+#define GPIO_MODULES(X) \
+    X("GPIO0_IN_DATA01",     0x00600000U, 0x100U, GPIO_IN_DATA01_OFFSET, 4U) \
+    X("GPIO1_IN_DATA01",     0x00601000U, 0x100U, GPIO_IN_DATA01_OFFSET, 4U) \
+    X("MCU_GPIO0_IN_DATA01", 0x04201000U, 0x100U, GPIO_IN_DATA01_OFFSET, 4U)
+
+/*******************************************************************************
  *  The region table
  ******************************************************************************/
 static const PruBenchRegion gPruBenchRegions[] = {
@@ -133,6 +150,9 @@ static const PruBenchRegion gPruBenchRegions[] = {
 #endif
 #endif
     MSRAM_BANKS(PB_REGION)
+#if PRU_BENCH_INCLUDE_SOC_RESOURCES
+    GPIO_MODULES(PB_REGION)
+#endif
 };
 
 #endif /* PRU_REGIONS_AM64X_AM243X_H_ */

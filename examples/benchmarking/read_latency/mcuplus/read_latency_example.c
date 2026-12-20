@@ -83,6 +83,13 @@
 *  per SoC region table (soc/). Each region is run with every read size below
 *  that fits inside it.
 ******************************************************************************/
+#if defined(SOC_AM64X) || defined(SOC_AM243X)
+/* Include the SoC resources (GPIO) by default; override with
+ * -DPRU_BENCH_INCLUDE_SOC_RESOURCES=0 */
+#ifndef PRU_BENCH_INCLUDE_SOC_RESOURCES
+#define PRU_BENCH_INCLUDE_SOC_RESOURCES (1)
+#endif
+#endif
 #include "pru_bench_regions.h"
 
 static const uint32_t gReadTypes[] = {
