@@ -52,12 +52,12 @@
 ;   s_seq  sequence number to publish (1, 2, 3, ...)
 ;   s_src  register holding the address of the 128 B block to send
 ;   s_meta register holding the 32-bit metadata word (component index)
-;   Clobbers R2..R23.
+;   Clobbers R2..R25.
 ; IPC_RX  s_seq, s_dst, s_meta   (consumer; registers outside R2..R25)
 ;   s_seq  sequence number to wait for
 ;   s_dst  register holding the address the 128 B block is copied to
 ;   s_meta register receiving the metadata word
-;   Clobbers R2..R23. The slot is acked BEFORE the macro returns, that is, before
+;   Clobbers R2..R25. The slot is acked BEFORE the macro returns, that is, before
 ;   the consumer computes, so the producer can refill it meanwhile.
 
 ; Pseudo code: wait for slot, copy payload and metadata, publish sequence.

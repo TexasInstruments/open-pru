@@ -368,10 +368,10 @@ ac_eob:
     qba ac_done
 ac_done:
     .if DUAL_PRU
-    ; Send the block. IPC_TX stages through R2..R23, which hold the decoder's live
-    ; state (r2 r3 segment, r4 block index, r9 r10 r11, r14 r15, r20..r22), so
+    ; Send the block. IPC_TX stages through R2..R25, which hold the decoder's live
+    ; state (r2 r3 segment, r4 block index, r9 r10 r11, r14 r15, r21 r22), so
     ; spill those to DRAM around it. r16..r18 are dead here (reloaded at the
-    ; top of the loop); r26..r29 are reloaded per block too.
+    ; top of the loop); r24..r29 are reloaded per block too.
     add r26, r4, 1              ; sequence number = block index + 1
     ldi r27, DUAL_STAGE
     mov r28, r17                ; component index -> PRU1 qtable selector

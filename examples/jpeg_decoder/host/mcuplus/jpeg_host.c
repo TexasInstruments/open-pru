@@ -78,9 +78,10 @@ _Static_assert(sizeof(PRU1Firmware_0) <= START_STUB,
  * MAX_SEGMENTS: restart segments per scan, 8 B each in the segment table.
  * JPEG_TIMEOUT_US: host watchdog for one frame, in microseconds. A MAX_BLOCKS
  * frame needs at most about 4000 * (22016 + 11584) = 134 M local PRU
- * instruction cycles (the firmware PEAK bounds), 0.6 s at 225 MHz, so 10 s
- * leaves more than 10x margin for MSRAM stalls before a stuck core is
- * declared failed.
+ * instruction cycles, 0.6 s at 225 MHz, so 10 s leaves more than 10x margin
+ * for MSRAM stalls before a stuck core is declared failed. The two terms are
+ * the single-core PEAK bounds, where one PRU does all the work: entropy decode
+ * (pru0_decoder.inc) plus block processing (single_core_body.inc).
  */
 #define MAX_BLOCKS 4000U
 #define MAX_SEGMENTS 256U
