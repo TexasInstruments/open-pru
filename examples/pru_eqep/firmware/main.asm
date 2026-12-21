@@ -114,6 +114,13 @@ Curr_B_not_set:
     ; Save current state
     mov     prev_sample, curr_gpi_sample
 
+    .if Z_PULSE_ENABLE
+    ; Z-only wakeup: time_stamp has already accumulated this interval above, so the next real
+    ; A/B edge still records the correct delta. Skip the ring write so the host speed calculation
+    ; only counts real A/B edges; QPOS / LAST_DIR / phase error stay untouched.
+    qbeq    capture_wrap, z_real_edge, 0
+    .endif
+
     ; Handle buffer wrap-around before writing, so buffer_addr stays in bounds
     qbgt    write_in_bounds, buffer_addr, buffer_size
     ldi     buffer_addr, 0
@@ -125,11 +132,6 @@ write_in_bounds:
 
     add     buffer_addr, buffer_addr, 4
     add     READ_POS_BUFF, READ_POS_BUFF, 4
-
-    .if Z_PULSE_ENABLE
-    ; Z-only wakeup: timestamp is recorded above, but QPOS / LAST_DIR / phase error stay untouched
-    qbeq    capture_wrap, z_real_edge, 0
-    .endif
 
     ; Position counter update logic
     and     a_b_transition, a_b_transition, 0xf
@@ -188,8 +190,11 @@ z_pcef_set:
     sbco    &scratch, DMEM1, PCEF_OFFSET, 1
 z_apply:
     sbco    &QPOS, DMEM1, Z_LATCH_OFFSET, 4     ; latch QPOS at the index marker
-    ldi     scratch, 1
-    sbco    &scratch, DMEM1, Z_FLAG_OFFSET, 1   ; host clears this flag after reading
+    ; Marker counter, written after the latch so a new count always has a valid latch behind it.
+    ; The host only reads and diffs it (like the phase-error counter); it never writes it.
+    lbco    &scratch2, DMEM1, Z_CNT_OFFSET, 4
+    add     scratch2, scratch2, 1
+    sbco    &scratch2, DMEM1, Z_CNT_OFFSET, 4
     qbeq    z_reset_rev, qpos_update, 2
     ldi     QPOS, 0                             ; forward: reset to 0
     qba     z_reset_done
