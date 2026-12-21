@@ -79,6 +79,8 @@ Source: measured on LP-AM261 with this host application; CRCs matched the expect
 
 The test host requests 333.33 MHz in SysConfig. The PRU CYCLE counter against wall clock measured 333.3 MHz (three samples: 333.3, 333.3 and 333.4 MHz).
 
+**Changing the PRU clock on LP-AM243:** the SysConfig-generated init in MCU+ SDK 12.01 sets `CORE_SYNC_REG` (ICSSG CFG offset `0x3C`) to 1 for a 250 MHz `coreClk` and does not clear it for other rates. The register keeps its value when a new R5F image is loaded, so a 333.33 MHz build loaded after a 250 MHz build still runs the PRU at 250 MHz, and the frame rate printed by the host is then too high. Power-cycle or reset the SoC first, or clear the register from the R5F while the PRU cores are stopped. This was observed on AM243x only; do not apply the runtime clear on AM261x.
+
 The test host embeds 16 synthetic images (not bundled with this example), raises the block limit to 7680, relocates output to `0x70158000` through `0x701cffff`, and unstuffs large scans in place in MSRAM. All 32 decodes (16 images x 2 modes) were bit-exact: CRC-32 matched libjpeg-turbo output. The R5F column retains the earlier libjpeg-turbo measurement at 800 MHz.
 
 
