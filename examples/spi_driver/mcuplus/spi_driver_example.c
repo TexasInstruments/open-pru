@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 Texas Instruments Incorporated
+ * Copyright (C) 2025-2026 Texas Instruments Incorporated
  *
  * SPDX-License-Identifier: BSD-3-Clause
  *
@@ -178,7 +178,7 @@ static int PRU_SPI_runTransaction5(const uint32_t *commandWords, uint32_t *respo
     return 1;
 }
 
-void empty_example_main(void *args)
+void spi_driver_example_main(void *args)
 {
     int32_t  status;
     int32_t  scanf_status;

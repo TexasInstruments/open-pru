@@ -1,5 +1,5 @@
 ; SPDX-License-Identifier: BSD-3-Clause
-; Copyright (C) 2025 Texas Instruments Incorporated - http://www.ti.com/
+; Copyright (C) 2025-2026 Texas Instruments Incorporated - http://www.ti.com/
 
 ;************************************************************************************
 ;   File:     main.asm
@@ -14,6 +14,9 @@
 ;             words are latched to DMEM1 after the burst for R5F visibility.
 ;             No decode logic — responses are fixed regardless of command
 ;             content. Never halts.
+;             Please note that this is not a generic SPI slave code, this is just 
+;             test code which is emulating an encoder response using PRU1 matching 
+;             the behavior and SPI characteristics of SPI master code on PRU0.
 ;
 ;   Pin mapping (PRU1 GPO/GPI numbers):
 ;       SCLK = GPI4  (r31.4,  input  — driven by master)
