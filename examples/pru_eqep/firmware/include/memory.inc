@@ -95,7 +95,7 @@ PHASE_ERR_CNT_OFFSET .set   0x34
 LAST_DIR_OFFSET     .set    0x64
 PULSE_LOSS_OFFSET   .set    0x7C
 Z_LATCH_OFFSET      .set    0x94
-Z_FLAG_OFFSET       .set    0xAC
+Z_CNT_OFFSET        .set    0x4C
 PCEF_OFFSET         .set    0xC4
 A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
@@ -115,7 +115,7 @@ PHASE_ERR_CNT_OFFSET .set   0x38
 LAST_DIR_OFFSET     .set    0x68
 PULSE_LOSS_OFFSET   .set    0x80
 Z_LATCH_OFFSET      .set    0x98
-Z_FLAG_OFFSET       .set    0xB0
+Z_CNT_OFFSET        .set    0x50
 PCEF_OFFSET         .set    0xC8
 A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
@@ -135,7 +135,7 @@ PHASE_ERR_CNT_OFFSET .set   0x3C
 LAST_DIR_OFFSET     .set    0x6C
 PULSE_LOSS_OFFSET   .set    0x84
 Z_LATCH_OFFSET      .set    0x9C
-Z_FLAG_OFFSET       .set    0xB4
+Z_CNT_OFFSET        .set    0x54
 PCEF_OFFSET         .set    0xCC
 A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
@@ -155,7 +155,7 @@ PHASE_ERR_CNT_OFFSET .set   0x40
 LAST_DIR_OFFSET     .set    0x70
 PULSE_LOSS_OFFSET   .set    0x88
 Z_LATCH_OFFSET      .set    0xA0
-Z_FLAG_OFFSET       .set    0xB8
+Z_CNT_OFFSET        .set    0x58
 PCEF_OFFSET         .set    0xD0
 A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
@@ -165,17 +165,21 @@ A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bi
 DMEM0_BASE          .set    0x3000
 DMEM1               .set    C24
 intr_mask           .set    0x24    ; PRU INTC EVENT 20
-A_SIGNAL_GPI        .set    (0xB) - 8  ;  
-B_SIGNAL_GPI        .set    (0xC) - 8  ;  
-Z_SIGNAL_GPI        .set    (0x2)      ;
-A_B_Z_GPI_mask      .set    0x5C    ; Byte level mask for GPI11,12 (0b0101_1100)
+A_SIGNAL_GPI        .set    (0xB) - 8  ;
+B_SIGNAL_GPI        .set    (0xC) - 8  ;
+; Z = GPI13 (byte1 bit 5), used only when Z_PULSE_ENABLE = 1. In that mode the
+; host does not load TX_PRU1 firmware (see pru_eqep_example.c), so GPI13 is free.
+; When Z_PULSE_ENABLE = 0 the poll loop masks with A_B_ONLY_mask (A/B bits only,
+; main.asm), so this Z bit is never sampled and GPI13 stays TX_PRU1's A signal, so no pin conflict.
+Z_SIGNAL_GPI        .set    (0xD) - 8  ;
+A_B_Z_GPI_mask      .set    0x38    ; A(GPI11,bit3) | B(GPI12,bit4) | Z(GPI13,bit5) = 0b0011_1000
 CH_POS_OFFSET       .set    0x2C
 WRITE_PTR_OFFSET    .set    0x10
 PHASE_ERR_CNT_OFFSET .set   0x44
 LAST_DIR_OFFSET     .set    0x74
 PULSE_LOSS_OFFSET   .set    0x8C
 Z_LATCH_OFFSET      .set    0xA4
-Z_FLAG_OFFSET       .set    0xBC
+Z_CNT_OFFSET        .set    0x5C
 PCEF_OFFSET         .set    0xD4
 A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
@@ -196,23 +200,22 @@ PHASE_ERR_CNT_OFFSET .set   0x48
 LAST_DIR_OFFSET     .set    0x78
 PULSE_LOSS_OFFSET   .set    0x90
 Z_LATCH_OFFSET      .set    0xA8
-Z_FLAG_OFFSET       .set    0xC0
+Z_CNT_OFFSET        .set    0x60
 PCEF_OFFSET         .set    0xD8
 A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ;--------------------------------------------------------------------------;
 ; GPI Byte Selection Guide:
-; GPIs 0-7:   Use r31.b0  (RTU_PRU0, RTU_PRU1)
-; GPIs 8-15:  Use r31.b1  (PRU0, PRU1)
-; GPIs 16-19: Use r31.b2  (TX_PRU0, TX_PRU1)
+; GPIs 0-7:   Use r31.b0  (RTU_PRU0, PRU0, TX_PRU0, RTU_PRU1)
+; GPIs 8-15:  Use r31.b1  (PRU1, TX_PRU1)
+; No core uses r31.b2 in this example.
 ;
 ; Note: GPI numbers are adjusted to byte-level (0-7) for each byte:
 ; - For GPIs 8-15:  Subtract 8  from GPI number
-; - For GPIs 16-19: Subtract 16 from GPI number
 ;
 ; Register Usage Notes:
 ; r17.b0 (curr_gpi_sample): Stores masked GPI state
 ; r17.b1 (A_B_Z_edge): Edge detection for signals
-; r31.b0/b1/b2 (cur_sample): Raw GPI input - byte selection based on GPI numbers
+; r31.b0/b1 (cur_sample): Raw GPI input - byte selection based on GPI numbers
 ;--------------------------------------------------------------------------;

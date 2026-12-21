@@ -60,16 +60,26 @@ QPOSMAX .set 3999
 PULSE_LOSS_DETECTION   .set    0
 
 ; set below to 1 to enable Z (index) pulse support. When enabled, the first A/B
-; edge seen while Z is high becomes the "first index marker": its A/B transition
-; is remembered (direction-normalised) and on every later revolution QPOS is
-; reset on that same physical transition (0 forward, QPOSMAX reverse) while Z is
-; high. QPOS is latched to Z_LATCH and Z_FLAG is set at each marker; PCEF is set
-; if a later marker does not occur at the expected count. Z-only edges no longer
-; touch QPOS / LAST_DIR / phase error count. When 0 (default) the build is
-; identical to the non-Z firmware.
+; edge seen while Z is in its marker window (see Z_ACTIVE_LOW) becomes the "first
+; index marker": its A/B transition is remembered (direction-normalised) and on
+; every later revolution QPOS is reset on that same physical transition (0 forward,
+; QPOSMAX reverse) while Z is in the window. At each marker QPOS is latched to
+; Z_LATCH and the PRU-owned counter Z_CNT is incremented (the host only reads and
+; diffs it); PCEF (sticky) is set if the latched QPOS is not the expected count.
+; Z-only edges are timestamped but write no ring entry and never touch QPOS /
+; LAST_DIR / phase error count. When 0 (default) Z is masked out of the change
+; detect, so Z edges never wake the loop. Cannot be combined with
+; PULSE_LOSS_DETECTION (see the guard below).
 Z_PULSE_ENABLE         .set    0
 
 ; Z (index) polarity, only used when Z_PULSE_ENABLE is 1.
 ;   0 = Z idles low and pulses high at the index (index marker window = Z high)
 ;   1 = Z idles high and pulses low at the index (index marker window = Z low)
 Z_ACTIVE_LOW           .set    1
+
+; Z (index) pulse support and pulse-loss detection are mutually exclusive:
+; both act on reverse (decrement) edges, so enabling both would misreport
+; reverse edges. The assembler aborts the build here if both are set to 1.
+    .if (Z_PULSE_ENABLE = 1) & (PULSE_LOSS_DETECTION = 1)
+    .emsg "Error: Z_PULSE_ENABLE and PULSE_LOSS_DETECTION cannot both be 1 (see readme sections 8c/8d)"
+    .endif

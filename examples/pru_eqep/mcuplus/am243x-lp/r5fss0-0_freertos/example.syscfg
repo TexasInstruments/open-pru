@@ -79,6 +79,7 @@ pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI2.$used    = tru
 pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI3.$used    = true;
 pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI4.$used    = true;
 pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI5.$used    = true;
+pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI6.$used    = true;
 pruicss1.intcMapping.create(6);
 pruicss1.intcMapping[0].$name                                              = "CONFIG_ICSS0_INTC_MAPPING0";
 pruicss1.intcMapping[1].$name                                              = "CONFIG_ICSS0_INTC_MAPPING1";
@@ -318,5 +319,6 @@ pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI2.$suggestSoluti
 pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI3.$suggestSolution  = "PRG0_PRU0_GPO3";
 pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI4.$suggestSolution  = "PRG0_PRU0_GPO4";
 pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI5.$suggestSolution  = "PRG0_PRU0_GPO5";
+pruicss1.AdditionalICSSSettings[0].PruGPIO[1].PRU_ICSSG0_PRU.GPI6.$suggestSolution  = "PRG0_PRU0_GPO6";
 debug_log.uartLog.UART.RXD.$suggestSolution                                         = "UART0_RXD";
 debug_log.uartLog.UART.TXD.$suggestSolution                                         = "UART0_TXD";
