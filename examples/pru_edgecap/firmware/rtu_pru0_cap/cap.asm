@@ -15,17 +15,19 @@
 ;   those cycles are not counted and the next stamp reads early. The host therefore
 ;   stays off shared RAM while a capture runs (README.md, Timing notes).
 ;
-;   Status words at 0x10100: [0] 'RUN!' while running, [1] events written,
-;   [2] final r5, [3] 0xCAFE0001 when the buffer is full.
+;   Status words at 0x10100: [0] 'RUN!' once the core polls. [1] events written,
+;   [2] final r5 and [3] 0xCAFE0001 are written only when the buffer fills (CAP_FULL);
+;   in a normal run they stay at the 0 the host cleared them to, and the host counts
+;   events from the log.
 ;
 ;   Timing (PEAK cycles):
 ;     poll loop        2 cycles per pass (add, qbbc/qbbs)
 ;     rising handler   mov, ldi, sbbo (8 bytes), add, qbeq, add        K = 8, set by measurement
-;     falling handler  the same six instructions plus qba lo           K+1 = 9, set by measurement
+;     falling handler  the same six instructions plus qba CAP_LOW_POLL           K+1 = 9, set by measurement
 ;     smallest pulse logged: 10 cycles (handler 8 plus one poll); shorter pulses
 ;     are caught but log as 10 cycles.
 ;
-;   Loops: lo and hi poll until the pin changes and are unbounded on purpose; the
+;   Loops: CAP_LOW_POLL and CAP_HIGH_POLL poll until the pin changes and are unbounded on purpose; the
 ;   core runs until the host disables it. The event buffer is bounded: the core stops
 ;   with the full flag when 4096 events are stored.
 ;***************************************************************************************
@@ -34,7 +36,7 @@
     .retain     ; Required for building .out with assembly file
     .retainrefs ; Required for building .out with assembly file
 
-    .global     main
+    .global     main            ; the linker's --entry_point is main, as in examples/empty
     .sect       ".text"
 
     .asg    R31,        GPI_REG
@@ -53,24 +55,26 @@ main:
     ldi32   r7, EVENT_END
     ldi32   r2, RUN_MAGIC
     sbbo    &r2, r1, 0, 4
-lo: add     r5, r5, 2               ; intentionally unbounded poll
-    qbbc    lo, GPI_REG, PULSE_BIT
+CAP_LOW_POLL:                       ; intentionally unbounded poll
+    add     r5, r5, 2
+    qbbc    CAP_LOW_POLL, GPI_REG, PULSE_BIT
     mov     r8, r5
     ldi     r9, 1
     sbbo    &r8, r6, 0, 8
     add     r6, r6, 8
-    qbeq    full, r6, r7
+    qbeq    CAP_FULL, r6, r7
     add     r5, r5, K
-hi: add     r5, r5, 2               ; intentionally unbounded poll
-    qbbs    hi, GPI_REG, PULSE_BIT
+CAP_HIGH_POLL:                      ; intentionally unbounded poll
+    add     r5, r5, 2
+    qbbs    CAP_HIGH_POLL, GPI_REG, PULSE_BIT
     mov     r8, r5
     ldi     r9, 0
     sbbo    &r8, r6, 0, 8
     add     r6, r6, 8
-    qbeq    full, r6, r7
-    add     r5, r5, K+1             ; falling handler has one more instruction (qba lo)
-    qba     lo
-full:
+    qbeq    CAP_FULL, r6, r7
+    add     r5, r5, K+1             ; falling handler has one more instruction (qba CAP_LOW_POLL)
+    qba     CAP_LOW_POLL
+CAP_FULL:
     ldi32   r2, EVENT_BASE
     sub     r3, r6, r2
     lsr     r3, r3, 3
