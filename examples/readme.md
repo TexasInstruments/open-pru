@@ -37,6 +37,11 @@ logic_scope
 * PRU cores implement a simple logic scope by continuously sampling input
   signals. The captured trace data can be viewed with a tool like PulseView
 
+pru_edgecap
+* RTU_PRU0 logs every edge of a pad that PRU0 drives, with a 5 ns cycle stamp,
+  and the R5F host checks the logged widths and periods against the generator's
+  cycle model. No wire needed on the LP-AM243
+
 pru_emif
 * Emulate an Extended Memory Interface (EMIF) client 16-bit/32-bit asynchronous
   parallel interface to interface with C2K F28379D
@@ -93,6 +98,7 @@ For more information about the PRU features on each processor, refer to app note
 | split_radix_fft_post_processing | Y      | Yport  | Yport   | Yport  | Yport | Yport |
 | LCD_interface                   | Y      | Yport  | Yport   | Yport  | N-sw  | Yport |
 | logic_scope                     | Y      | Yport  | Yport   | Yport  | Yport | Yport |
+| pru_edgecap                     | Y      | N-hw   | N-hw    | N-hw   | N-hw  | Yport |
 | pru_eqep                        | Y      | Yport  | Yport   | Yport  |  N-sw | Yport |
 | pru_emif                        | Y      | Yport  | Yport   | Yport  | N-sw  | Yport |
 | pru_i2s                         | Yport  | Y      | Yport   | Y      | N-sw  | Yport |
