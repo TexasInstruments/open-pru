@@ -1,0 +1,15 @@
+[package]
+name = "eink"
+version = "0.1.0"
+edition = "2024"
+description = "Shows images on the 7.3 inch six-colour e-paper display of the LP-AM243 over Ethernet"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+eframe = "0.37"
+if-addrs = "0.13"
+image = "0.25"
+rfd = "0.17"
+
+[profile.dev]
+opt-level = 2

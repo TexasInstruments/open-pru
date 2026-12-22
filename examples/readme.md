@@ -10,6 +10,11 @@ This directory contains example PRU projects.
 custom_frequency_generator
 * Generate a square wave with a configurable average clock frequency
 
+eink_display
+* Show images from a PC on a Waveshare 7.3 inch six-colour e-paper panel. One
+  PRU core drives the panel over SPI, two PRU cores receive the images over
+  Gigabit Ethernet (UDP)
+
 empty
 * The empty project can be used for PRU firmware development in assembly
 
@@ -91,6 +96,7 @@ For more information about the PRU features on each processor, refer to app note
 | Project                         | am243x | am261x | am263px | am263x | am62x | am64x |
 | ------------------------------- | ------ | ------ | ------- | ------ | ----- | ----- |
 | custom_frequency_generator      | Y      | Yport  | Yport   | Yport  | Yport | Yport |
+| eink_display                    | Y      | Npru   | Npru    | Npru   | Npru  | Yport |
 | empty                           | Y      | Y      | Y       | Y      | Y     | Y     |
 | empty_c                         | Y      | Y      | Y       | Y      | Y     | Y     |
 | fft/                                                                                 |

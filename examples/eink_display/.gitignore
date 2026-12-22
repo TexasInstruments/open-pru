@@ -1,0 +1,5 @@
+# hex arrays that the PRU builds write for the R5F
+*_load_bin.h
+*.lnkxml
+build/
+.pytest_cache/
