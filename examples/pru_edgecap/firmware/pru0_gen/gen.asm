@@ -11,7 +11,7 @@
 ;   Hardware: LP-AM243 (AM2434). Nothing is wired to the pad.
 ;
 ;   Shared RAM table, local address 0x10000 (host global 0x30010000):
-;             [0] go flag, written 1 by the host
+;             [0] go flag, written 1 by the host (the host clears it to 0 before each run)
 ;             [1] number of rows
 ;             [2] done magic 0x600D600D, written here when finished
 ;             [3] gap loops g
@@ -22,16 +22,16 @@
 ;             low   = 2g + 4   (clr, mov, g x (sub + qbne), sub, qbne)
 ;             period = 2n + 2g + 6
 ;
-;   Loops: wait: waits for the host's go flag and is unbounded on purpose (the host
+;   Loops: GEN_WAIT waits for the host's go flag and is unbounded on purpose (the host
 ;   starts the core and then sets the flag). All other loops are bounded by n, g and
-;   the row repetitions read from the table.
+;   the row repetitions read from the table. After the last row the core halts.
 ;***************************************************************************************
 
 ; CCS/makefile specific settings
     .retain     ; Required for building .out with assembly file
     .retainrefs ; Required for building .out with assembly file
 
-    .global     main
+    .global     main            ; the linker's --entry_point is main, as in examples/empty
     .sect       ".text"
 
     .asg    R30,  GPO_REG
@@ -44,28 +44,30 @@ main:
     zero    &r0, 120
     clr     GPO_REG, GPO_REG, PULSE_BIT
     ldi32   r1, TABLE_ADDR
-wait:                              ; intentionally unbounded: the host sets the go flag
+GEN_WAIT:                          ; intentionally unbounded: the host sets the go flag
     lbbo    &r2, r1, 0, 4
-    qbeq    wait, r2, 0
+    qbeq    GEN_WAIT, r2, 0
     lbbo    &r3, r1, 4, 4          ; rows
     lbbo    &r9, r1, 12, 4         ; gap loops
     ldi32   r4, ROWS_ADDR
-nextrow:
+GEN_NEXT_ROW:
     lbbo    &r5, r4, 0, 8          ; r5 = n, r6 = reps
-rep:
+GEN_REP:
     set     GPO_REG, GPO_REG, PULSE_BIT
     mov     r7, r5
-hl: sub     r7, r7, 1
-    qbne    hl, r7, 0
+GEN_HIGH_LOOP:
+    sub     r7, r7, 1
+    qbne    GEN_HIGH_LOOP, r7, 0
     clr     GPO_REG, GPO_REG, PULSE_BIT
     mov     r8, r9
-gl: sub     r8, r8, 1
-    qbne    gl, r8, 0
+GEN_GAP_LOOP:
+    sub     r8, r8, 1
+    qbne    GEN_GAP_LOOP, r8, 0
     sub     r6, r6, 1
-    qbne    rep, r6, 0
+    qbne    GEN_REP, r6, 0
     add     r4, r4, 8
     sub     r3, r3, 1
-    qbne    nextrow, r3, 0
+    qbne    GEN_NEXT_ROW, r3, 0
     ldi32   r2, DONE_MAGIC
     sbbo    &r2, r1, 8, 4
     halt
