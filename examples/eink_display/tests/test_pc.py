@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (C) 2026 Texas Instruments Incorporated - http://www.ti.com/
 """The real PC program against the real upload.c behind a bad network."""
+import os
 import pathlib
 import signal
 import struct
@@ -99,6 +100,62 @@ def test_now_without_an_image(tmp_path):
     with FakeBoard(tmp_path) as board:
         out = board.eink("now")
         assert out.returncode == 1 and "no image is waiting" in out.stderr
+
+
+def fake_ccs(tmp_path, script):
+    """a CCS whose loader only notes its arguments and runs `script`"""
+    run = tmp_path / "scripting/run.sh"
+    run.parent.mkdir()
+    run.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {tmp_path}/args\n'
+                   f"{script}\n")
+    run.chmod(0o755)
+    return dict(os.environ, CCS_PATH=str(tmp_path))
+
+
+def load(board, env, *options):
+    return subprocess.run([str(EINK), "--to", board.to, "load", *options],
+                          capture_output=True, text=True, timeout=60, env=env)
+
+
+def test_load_after_power_off(tmp_path):
+    program = tmp_path / "program.out"
+    program.write_bytes(b"")
+    with FakeBoard(tmp_path) as board:
+        board.process.send_signal(signal.SIGSTOP)           # does not answer
+        env = fake_ccs(tmp_path, f"kill -CONT {board.process.pid}")
+        out = load(board, env, "--program", str(program))
+        assert out.returncode == 0, out.stderr
+        assert "The program runs. Ready" in out.stdout
+        js, ccxml, loaded = (tmp_path / "args").read_text().split("\n")[:3]
+        assert pathlib.Path(js).samefile(ROOT / "tools/load.js")
+        assert pathlib.Path(ccxml).samefile(ROOT / "tools/AM2434_ALX.ccxml")
+        assert loaded == str(program)
+
+
+def test_load_leaves_a_running_program_alone(tmp_path, pattern):
+    env = fake_ccs(tmp_path, "true")
+    with FakeBoard(tmp_path) as board:
+        out = load(board, env, "--program", str(pattern))
+        assert out.returncode == 1 and "running already" in out.stderr
+        assert not (tmp_path / "args").exists()
+        assert load(board, env, "--program", str(pattern),
+                    "--again").returncode == 0
+        (tmp_path / "args").unlink()
+        board.eink("send", pattern, "--now")
+        out = load(board, env, "--program", str(pattern), "--again")
+        assert out.returncode == 1 and "refreshing" in out.stderr
+        assert not (tmp_path / "args").exists()
+
+
+def test_load_reports_a_failed_loader(tmp_path, pattern):
+    with FakeBoard(tmp_path) as board:
+        env = fake_ccs(tmp_path, "echo 'Error: no answer' >&2; exit 1")
+        out = load(board, env, "--program", str(pattern), "--again")
+        assert out.returncode == 1
+        assert "Error: no answer" in out.stderr or "USB" in out.stderr
+        env["CCS_PATH"] = str(tmp_path / "none")
+        out = load(board, env, "--program", str(pattern), "--again")
+        assert out.returncode == 1 and "CCS_PATH" in out.stderr
 
 
 def test_unusable_sizes(tmp_path):

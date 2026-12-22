@@ -25,6 +25,7 @@ enum ToPicture {
 enum ToBoard {
     Send(Vec<u8>, bool),
     Now,
+    Load,
 }
 
 enum Event {
@@ -35,6 +36,8 @@ enum Event {
     BoardError(String),
     Sent,
     SendError(String),
+    /// the program was loaded, or why not
+    Loaded(Result<(), String>),
 }
 
 /// Sends events and wakes the window.
@@ -90,6 +93,11 @@ fn board_thread(rx: Receiver<ToBoard>, post: Post, to: Option<SocketAddr>, iface
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+        if let Some(ToBoard::Load) = wish {
+            let done = crate::load::load(None, false, to, iface.as_deref());
+            post.send(Event::Loaded(done.map(|_| ())));
+            continue;
+        }
         if board.is_none() {
             match Board::find(to, iface.as_deref()) {
                 Ok(b) => board = Some(b),
@@ -111,7 +119,7 @@ fn board_thread(rx: Receiver<ToBoard>, post: Post, to: Option<SocketAddr>, iface
             Some(ToBoard::Now) => {
                 let _ = b.show_now(); // a failure shows in the status below
             }
-            None => {}
+            Some(ToBoard::Load) | None => {}
         }
         match b.status() {
             Ok(r) => post.send(Event::Board(r)),
@@ -130,6 +138,7 @@ struct App {
     texture: Option<egui::TextureHandle>,
     board: Result<Reply, String>,
     sending: bool,
+    loading: bool,
     /// result of the last action, and whether it is an error
     note: Option<(String, bool)>,
     converting: bool,
@@ -156,6 +165,7 @@ impl App {
             texture: None,
             board: Err("Looking for the board".into()),
             sending: false,
+            loading: false,
             note: None,
             converting: false,
             choosing: false,
@@ -215,6 +225,13 @@ impl App {
                     self.sending = false;
                     self.note = Some(("Sent".into(), false));
                 }
+                Event::Loaded(r) => {
+                    self.loading = false;
+                    self.note = Some(match r {
+                        Ok(()) => ("The program runs".into(), false),
+                        Err(e) => (format!("Not loaded: {e}"), true),
+                    });
+                }
                 Event::SendError(e) => {
                     self.sending = false;
                     self.note = Some((format!("Not sent: {e}"), true));
@@ -260,7 +277,15 @@ impl App {
             {
                 let _ = self.to_board.send(ToBoard::Now);
             }
-            if self.converting || self.sending {
+            if self.board.is_err() || self.loading {
+                let load = ui.add_enabled(!self.loading, egui::Button::new("Load program"));
+                if load.on_hover_text("After a power-off: load the board's program over the USB cable").clicked() {
+                    self.loading = true;
+                    self.note = Some(("Loading the program over USB, about 10 s".into(), false));
+                    let _ = self.to_board.send(ToBoard::Load);
+                }
+            }
+            if self.converting || self.sending || self.loading {
                 ui.spinner();
             } else {
                 ui.label(&self.name);

@@ -5,6 +5,7 @@
 //! Without a command it opens a window.
 
 mod gui;
+mod load;
 mod net;
 mod picture;
 mod proto;
@@ -63,6 +64,15 @@ enum Cmd {
     Now,
     /// What the display is doing
     Status,
+    /// Load the board's program over USB; needed after each power-off
+    Load {
+        /// Program for the R5F [default: the one built in this repository]
+        #[arg(long)]
+        program: Option<PathBuf>,
+        /// Also when the program is running already; a waiting image is lost
+        #[arg(long)]
+        again: bool,
+    },
     /// Save how an image will look, as PNG
     Preview {
         file: PathBuf,
@@ -166,6 +176,11 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("{}", describe(&r));
         }
         Cmd::Status => println!("{}", describe(&find()?.status().map_err(|e| e.to_string())?)),
+        Cmd::Load { program, again } => {
+            println!("Loading the program over USB, about 10 s");
+            let r = load::load(program, again, cli.to, cli.iface.as_deref())?;
+            println!("The program runs. {}", describe(&r));
+        }
         Cmd::Preview { file, out, look } => {
             let frame = picture::frame_from_file(&file, look.into())?;
             picture::preview(&frame).save(&out).map_err(|e| format!("{}: {e}", out.display()))?;

@@ -79,8 +79,14 @@ board needs no address. A firewall on the PC must let UDP from port 5005 in.
    [EPD] PASS: ready for images
    ```
 
-   Without CCS, `python3 tools/run_board.py <path to the .out file>` loads the
-   program over the USB port of the LaunchPad and prints the console.
+   The PC program of step 2 can load it too, without opening CCS: `eink load`
+   or the button **Load program**. It uses the scripting tool of CCS
+   (`CCS_PATH`, default `~/ti/ccs2101/ccs`) and the USB port of the LaunchPad.
+   `python3 tools/run_board.py <path to the .out file>` does the same and
+   prints the console.
+
+   The program is in RAM. Load it again after each power-off. The panel keeps
+   its picture without power.
 
 2. Build the PC program:
 
@@ -94,6 +100,7 @@ board needs no address. A firewall on the PC must let UDP from port 5005 in.
 
    ```
    $ eink send photo.jpg --wait    # options: --scale fill, --rotate 90, --now
+   $ eink load                     # load the program over USB
    $ eink status                   # what the display is doing
    $ eink now                      # show the waiting image at once
    $ eink preview photo.jpg out.png

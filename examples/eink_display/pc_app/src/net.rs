@@ -75,7 +75,7 @@ impl Board {
         }
         Err(io::Error::new(
             ErrorKind::TimedOut,
-            format!("the board does not answer on {}; check that the cable is in J18, the program is loaded and no firewall blocks UDP port 5005", names.join(", ")),
+            format!("the board does not answer on {}; check that the cable is in J18, the program is loaded (after a power-off: eink load) and no firewall blocks UDP port 5005", names.join(", ")),
         ))
     }
 
