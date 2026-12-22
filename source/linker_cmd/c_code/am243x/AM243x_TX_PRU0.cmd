@@ -85,15 +85,25 @@ SECTIONS {
 	.text:_c_int00*	>  0x0, PAGE 0
 
 	.text		>  TX_PRU_IMEM, PAGE 0
-	.stack		>  TX_PRU0_DMEM_0, PAGE 1
-	.bss		>  TX_PRU0_DMEM_0, PAGE 1
-	.cio		>  TX_PRU0_DMEM_0, PAGE 1
-	.data		>  TX_PRU0_DMEM_0, PAGE 1
-	.switch		>  TX_PRU0_DMEM_0, PAGE 1
-	.sysmem		>  TX_PRU0_DMEM_0, PAGE 1
-	.cinit		>  TX_PRU0_DMEM_0, PAGE 1
-	.rodata		>  TX_PRU0_DMEM_0, PAGE 1
-	.rofardata	>  TX_PRU0_DMEM_0, PAGE 1
-	.farbss		>  TX_PRU0_DMEM_0, PAGE 1
-	.fardata	>  TX_PRU0_DMEM_0, PAGE 1
+	/* All data RAM sections in one GROUP at the start of this core's data
+	 * RAM partition. fill = 0 makes the uninitialised ones part of the
+	 * hexpru data array (<prefix>_1), so the array always exists, starts
+	 * at the partition start and also clears .stack and .bss. The MCU+
+	 * host writes it at the partition start (MCU+ SDK PRU C loading
+	 * guide, step 3). Keep the GROUP first in
+	 * the partition. */
+	GROUP (DATA_RAM) > TX_PRU0_DMEM_0, PAGE 1
+	{
+		.stack : fill = 0
+		.bss : fill = 0
+		.cio : fill = 0
+		.data
+		.switch
+		.sysmem : fill = 0
+		.cinit
+		.rodata
+		.rofardata
+		.farbss : fill = 0
+		.fardata
+	}
 }

@@ -31,6 +31,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include <kernel/dpl/DebugP.h>
 #include "ti_drivers_config.h"
 #include "ti_drivers_open_close.h"
@@ -58,6 +59,85 @@
 PRUICSS_Handle gPruIcss0Handle;
 
 
+/* Start of each core's data RAM partition, from source/linker_cmd/c_code (PRU0 and PRU1 start at 0). */
+#define C_DRAM_OFFSET_PRU       (0x0000U)
+#define C_DRAM_OFFSET_RTU_PRU   (0x1000U)
+#define C_DRAM_OFFSET_TX_PRU    (0x1800U)
+
+/* Copy a byte array to PRU memory one 32-bit word at a time. PRUICSS_writeMemory() reads its source as
+ * uint32_t and rounds the length up to whole words, but the generated data array is a plain uint8_t
+ * array: it may not be 4-byte aligned, and its length may not be a multiple of 4. A word is built with
+ * memcpy and the last one is zero padded, so nothing outside the array is read. Returns SystemP_SUCCESS
+ * only if every word was written. */
+static int32_t write_bytes(PRUICSS_Handle h, uint32_t mem, uint32_t byteOffset, const uint8_t *src, uint32_t len)
+{
+    uint32_t i;
+    uint32_t word;
+    uint32_t n;
+
+    for (i = 0U; i < len; i += 4U)
+    {
+        n = ((len - i) < 4U) ? (len - i) : 4U;
+        word = 0U;
+        memcpy(&word, &src[i], n);
+        if (PRUICSS_writeMemory(h, mem, byteOffset + i, &word, 4U) != 1U)
+        {
+            return SystemP_FAILURE;
+        }
+    }
+    return SystemP_SUCCESS;
+}
+
+/* Load one PRU, RTU_PRU or TX_PRU core as the SDK 12.02 "Programmatically Loading PRU C Applications
+ * from R5F Core" guide, step 3, describes.
+ *
+ * Inputs: the core number, the core's IRAM macro, the start of its data RAM partition, the code array
+ * and the data array with their sizes in bytes. The memory macros take the slice (0 or 1), not the
+ * core number, for RTU_PRU and TX_PRU.
+ *
+ * Pseudocode:
+ *   disable the core
+ *   reset the core
+ *   write the code to the start of the core's IRAM
+ *   write the data to the core's data RAM at the partition start
+ *   reset the core again
+ *   enable the core
+ *   if any step fails, return a failure at once and leave the core disabled
+ *   return success
+ */
+static int32_t load_c_core(PRUICSS_Handle h, uint8_t core, uint32_t iramMem, uint32_t dramOffset,
+                           const uint32_t *code, uint32_t codeLen, const uint8_t *data, uint32_t dataLen)
+{
+    int32_t status;
+
+    status = PRUICSS_disableCore(h, core);
+    if (status == SystemP_SUCCESS)
+    {
+        status = PRUICSS_resetCore(h, core);
+    }
+    if (status == SystemP_SUCCESS)
+    {
+        /* codeLen is a multiple of 4 (hexpru writes 32-bit instructions); a short write returns fewer words */
+        if (PRUICSS_writeMemory(h, iramMem, 0x00000000U, code, codeLen) != ((codeLen + 3U) / 4U))
+        {
+            status = SystemP_FAILURE;
+        }
+    }
+    if (status == SystemP_SUCCESS)
+    {
+        status = write_bytes(h, PRUICSS_DATARAM(core & 1U), dramOffset, data, dataLen);
+    }
+    if (status == SystemP_SUCCESS)
+    {
+        status = PRUICSS_resetCore(h, core);
+    }
+    if (status == SystemP_SUCCESS)
+    {
+        status = PRUICSS_enableCore(h, core);
+    }
+    return status;
+}
+
 void empty_example_main(void *args)
 {
      Drivers_open(); // check return status
@@ -74,20 +154,26 @@ void empty_example_main(void *args)
      status = PRUICSS_initMemory(gPruIcss0Handle, PRUICSS_DATARAM(PRUICSS_PRU1));
      DebugP_assert(status != 0);
 
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_PRU0, PRU0Firmware_0, sizeof(PRU0Firmware_0));
-     DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_PRU1, PRU1Firmware_0, sizeof(PRU1Firmware_0));
-     DebugP_assert(SystemP_SUCCESS == status);
+    status = load_c_core(gPruIcss0Handle, PRUICSS_PRU0, PRUICSS_IRAM_PRU(0), C_DRAM_OFFSET_PRU,
+        PRU0Firmware_0, sizeof(PRU0Firmware_0), PRU0Firmware_1, sizeof(PRU0Firmware_1));
+    DebugP_assert(SystemP_SUCCESS == status);
+    status = load_c_core(gPruIcss0Handle, PRUICSS_PRU1, PRUICSS_IRAM_PRU(1), C_DRAM_OFFSET_PRU,
+        PRU1Firmware_0, sizeof(PRU1Firmware_0), PRU1Firmware_1, sizeof(PRU1Firmware_1));
+    DebugP_assert(SystemP_SUCCESS == status);
 
      #if defined(SOC_AM64X) || defined(SOC_AM243X)
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_RTU_PRU0, RTUPRU0Firmware_0, sizeof(RTUPRU0Firmware_0));
-     DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_RTU_PRU1, RTUPRU1Firmware_0, sizeof(RTUPRU1Firmware_0));
-     DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_TX_PRU0, TXPRU0Firmware_0, sizeof(TXPRU0Firmware_0));
-     DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_TX_PRU1, TXPRU1Firmware_0, sizeof(TXPRU1Firmware_0));
-     DebugP_assert(SystemP_SUCCESS == status);
+    status = load_c_core(gPruIcss0Handle, PRUICSS_RTU_PRU0, PRUICSS_IRAM_RTU_PRU(0), C_DRAM_OFFSET_RTU_PRU,
+        RTUPRU0Firmware_0, sizeof(RTUPRU0Firmware_0), RTUPRU0Firmware_1, sizeof(RTUPRU0Firmware_1));
+    DebugP_assert(SystemP_SUCCESS == status);
+    status = load_c_core(gPruIcss0Handle, PRUICSS_RTU_PRU1, PRUICSS_IRAM_RTU_PRU(1), C_DRAM_OFFSET_RTU_PRU,
+        RTUPRU1Firmware_0, sizeof(RTUPRU1Firmware_0), RTUPRU1Firmware_1, sizeof(RTUPRU1Firmware_1));
+    DebugP_assert(SystemP_SUCCESS == status);
+    status = load_c_core(gPruIcss0Handle, PRUICSS_TX_PRU0, PRUICSS_IRAM_TX_PRU(0), C_DRAM_OFFSET_TX_PRU,
+        TXPRU0Firmware_0, sizeof(TXPRU0Firmware_0), TXPRU0Firmware_1, sizeof(TXPRU0Firmware_1));
+    DebugP_assert(SystemP_SUCCESS == status);
+    status = load_c_core(gPruIcss0Handle, PRUICSS_TX_PRU1, PRUICSS_IRAM_TX_PRU(1), C_DRAM_OFFSET_TX_PRU,
+        TXPRU1Firmware_0, sizeof(TXPRU1Firmware_0), TXPRU1Firmware_1, sizeof(TXPRU1Firmware_1));
+    DebugP_assert(SystemP_SUCCESS == status);
      #endif
 
      while (1)
