@@ -58,6 +58,22 @@
 PRUICSS_Handle gPruIcss0Handle;
 
 
+/* SDK 12.02 "Programmatically Loading PRU C Applications from R5F Core", step 3:
+ * disable, reset, write the code to IRAM and the data to data RAM, reset, enable.
+ * dramOffset is the core's data RAM partition start from source/linker_cmd/c_code
+ * (0 for PRU0/PRU1, 0x1000 for RTU_PRU, 0x1800 for TX_PRU), and the memory macros
+ * take the slice (0 or 1), not the core number, for RTU_PRU and TX_PRU. */
+static int32_t load_c_core(PRUICSS_Handle h, uint8_t core, uint32_t iramMem, uint32_t dramOffset,
+                           const uint32_t *code, uint32_t codeLen, const uint8_t *data, uint32_t dataLen)
+{
+    PRUICSS_disableCore(h, core);
+    PRUICSS_resetCore(h, core);
+    PRUICSS_writeMemory(h, iramMem, 0x00000000, (uint32_t *)code, codeLen);
+    PRUICSS_writeMemory(h, PRUICSS_DATARAM(core & 1U), dramOffset, (uint32_t *)data, dataLen);
+    PRUICSS_resetCore(h, core);
+    return PRUICSS_enableCore(h, core);
+}
+
 void empty_example_main(void *args)
 {
      Drivers_open(); // check return status
@@ -74,19 +90,25 @@ void empty_example_main(void *args)
      status = PRUICSS_initMemory(gPruIcss0Handle, PRUICSS_DATARAM(PRUICSS_PRU1));
      DebugP_assert(status != 0);
 
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_PRU0, PRU0Firmware_0, sizeof(PRU0Firmware_0));
+     status = load_c_core(gPruIcss0Handle, PRUICSS_PRU0, PRUICSS_IRAM_PRU(0), 0U,
+                              PRU0Firmware_0, sizeof(PRU0Firmware_0), PRU0Firmware_1, sizeof(PRU0Firmware_1));
      DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_PRU1, PRU1Firmware_0, sizeof(PRU1Firmware_0));
+     status = load_c_core(gPruIcss0Handle, PRUICSS_PRU1, PRUICSS_IRAM_PRU(1), 0U,
+                              PRU1Firmware_0, sizeof(PRU1Firmware_0), PRU1Firmware_1, sizeof(PRU1Firmware_1));
      DebugP_assert(SystemP_SUCCESS == status);
 
      #if defined(SOC_AM64X) || defined(SOC_AM243X)
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_RTU_PRU0, RTUPRU0Firmware_0, sizeof(RTUPRU0Firmware_0));
+     status = load_c_core(gPruIcss0Handle, PRUICSS_RTU_PRU0, PRUICSS_IRAM_RTU_PRU(0), 0x1000U,
+                              RTUPRU0Firmware_0, sizeof(RTUPRU0Firmware_0), RTUPRU0Firmware_1, sizeof(RTUPRU0Firmware_1));
      DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_RTU_PRU1, RTUPRU1Firmware_0, sizeof(RTUPRU1Firmware_0));
+     status = load_c_core(gPruIcss0Handle, PRUICSS_RTU_PRU1, PRUICSS_IRAM_RTU_PRU(1), 0x1000U,
+                              RTUPRU1Firmware_0, sizeof(RTUPRU1Firmware_0), RTUPRU1Firmware_1, sizeof(RTUPRU1Firmware_1));
      DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_TX_PRU0, TXPRU0Firmware_0, sizeof(TXPRU0Firmware_0));
+     status = load_c_core(gPruIcss0Handle, PRUICSS_TX_PRU0, PRUICSS_IRAM_TX_PRU(0), 0x1800U,
+                              TXPRU0Firmware_0, sizeof(TXPRU0Firmware_0), TXPRU0Firmware_1, sizeof(TXPRU0Firmware_1));
      DebugP_assert(SystemP_SUCCESS == status);
-     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRUICSS_TX_PRU1, TXPRU1Firmware_0, sizeof(TXPRU1Firmware_0));
+     status = load_c_core(gPruIcss0Handle, PRUICSS_TX_PRU1, PRUICSS_IRAM_TX_PRU(1), 0x1800U,
+                              TXPRU1Firmware_0, sizeof(TXPRU1Firmware_0), TXPRU1Firmware_1, sizeof(TXPRU1Firmware_1));
      DebugP_assert(SystemP_SUCCESS == status);
      #endif
 
