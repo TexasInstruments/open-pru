@@ -5,7 +5,7 @@ include ../../../imports.mak
 #######################
 
 PROJECT_NAME := gpio_toggle
-SUPPORTED_PROCESSORS := am261x am263px am263x am64x am243x
+SUPPORTED_PROCESSORS := am261x am263px am263x am62x am64x am243x
 # Does the PRU code have dependencies outside of the open-pru repo?
 PRU_DEPENDENCIES :=
 # Use NON_PRU_DEPENDENCIES to select which makefiles to call for non-PRU cores
@@ -135,6 +135,11 @@ am263x_mcuplus:
 	$(MAKE) -C mcuplus/am263x-lp/r5fss0-0_freertos/ti-arm-clang $(ARGUMENTS_MCUPLUS)
 # no am263x-cc/r5f folder at this point in time
 #	$(MAKE) -C mcuplus/am263x-cc/r5fss0-0_freertos/ti-arm-clang $(ARGUMENTS_MCUPLUS)
+
+am62x:
+# am62x-pocketbeagle2
+	$(MAKE) -C firmware/am62x-pocketbeagle2/pruss0_pru0_fw/ti-pru-cgt $(ARGUMENTS_PRU)
+	$(MAKE) -C firmware/am62x-pocketbeagle2/pruss0_pru1_fw/ti-pru-cgt $(ARGUMENTS_PRU)
 
 am64x:
 # am64x-evm
