@@ -24,14 +24,16 @@ This project was tested on hardware with these software versions:
 | AM62x     | FIXME       | FIXME                       |
 | AM64x     | FIXME       | FIXME                       |
 
-Last known-good test case (AM243x): a small R5F test host using the same load routine as
-the `empty_c` host (the example's own host was built, not run) loaded all six PRU_ICSSG0 cores
-(PRU0, PRU1, RTU_PRU0, RTU_PRU1, TX_PRU0, TX_PRU1) with the load routine from step 3
-of the guide, 3 boot rounds, 54 loads in total; every core was read back halted at the
-`__halt` (PC 0x7). The same routine loaded a test image with initialised globals,
-`const` tables and a string into PRU0, RTU_PRU0 and TX_PRU0: every value read back
-correct, and `.bss` read 0, with the data RAM cleared first and with it filled with
-0xA5 first. The hardware was a LP-AM243 rev E1 (AM2434), R5FSS0-0 host, RAM loads
+Last known-good test case (AM243x): a small R5F test host that contains the `load_c_core()`
+routine of the `empty_c` host, cut from that file (the example's own host was built, not run),
+loaded all six PRU_ICSSG0 cores (PRU0, PRU1, RTU_PRU0, RTU_PRU1, TX_PRU0, TX_PRU1) in 3 boots
+of 3 rounds, 54 loads in total; every load returned success and every core was read back halted at the
+`__halt` (PC 0x7). In the same boots a bad IRAM address, an invalid core number and a null
+handle each returned a failure and left the core disabled, and 7 data bytes from an odd source
+address landed exactly with a zero pad byte after them. The same routine loaded a test image
+with initialised globals, `const` tables and a string into PRU0, RTU_PRU0 and TX_PRU0 in 3 more boots:
+every value read back correct, and `.bss` read 0, with the data RAM cleared first and with it filled
+with 0xA5 first. The hardware was a LP-AM243 rev E1 (AM2434), R5FSS0-0 host, RAM loads
 only. The versions are the ones in the table. CCS was not used for the build (command-line
 `make`). PRU1 data values and gpio_toggle_c on its EVM were not run.
 
