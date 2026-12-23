@@ -18,7 +18,8 @@
 ;         taken from R1.b0, so R1.b0 must hold the id when the XOUT runs.
 ;
 ;   Steps to build:
-;       clpru --silicon_version=4 spinlock_example.asm
+;       Run make in academy/spinlock/spinlock (see readme.md). It assembles and
+;       links this file into one firmware image per PRU core.
 ;******************************************************************************
 
 ; Required for building .out with an assembly file
@@ -47,9 +48,9 @@ m_spinlock_acquire  .macro
     ldi     r1.b0, SPINLOCK_ID          ; lock id (0-63)
     ; INTENTIONALLY_UNBOUNDED_LOOP: waits as long as another core holds the
     ; lock. A holder that never releases stalls this core here.
-acquire_retry?:
+ACQUIRE_RETRY?:
     xin     INT_SPIN_XID, &r1.b3, 1     ; attempt acquire; status in R1.b3
-    qbbc    acquire_retry?, r1.b3, 0    ; bit 0 clear -> not acquired, retry
+    qbbc    ACQUIRE_RETRY?, r1.b3, 0    ; bit 0 clear -> not acquired, retry
     .endm
 
 ;******************************************************************************
@@ -69,9 +70,21 @@ m_spinlock_release  .macro
     xout    INT_SPIN_XID, &r1.b3, 1     ; release lock held in R1.b0
     .endm
 
-;********
-;* MAIN *
-;********
+;******************************************************************************
+;   main: take the lock once, release it, halt.
+;
+;   Pseudocode:
+;       clear R0-R29
+;       m_spinlock_acquire              ; busy-wait until this core owns the lock
+;       <critical section>
+;       m_spinlock_release
+;       halt
+;
+;   Registers modified : R0-R29 (cleared), then R1.b0 and R1.b3 (the macros)
+;   Peak Cycles : 6 with a free lock and an empty critical section (zero,
+;                 acquire 3, release 1, halt), hand-counted; unbounded while
+;                 another core holds the lock.
+;******************************************************************************
     .global main
     .sect   ".text"
 main:
