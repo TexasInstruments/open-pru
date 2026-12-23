@@ -63,6 +63,17 @@ volatile register uint32_t __R30;
 #define HOLD_SPINLOCK_TIME  2000    /* PRU1 holds for 2000 cycles */
 #endif
 
+/*
+ * main: take turns holding the lock with the other PRU core. Never returns.
+ *
+ * Pseudocode:
+ *   drive all GPO signals low
+ *   forever:
+ *     repeat spinlock_acquire() until it returns 1
+ *     debug pin high, hold the lock for HOLD_SPINLOCK_TIME cycles, debug pin low
+ *     spinlock_release()
+ *     wait OUTSIDE_TIME cycles, so the other core gets a turn
+ */
 void main(void)
 {
     uint8_t result = 0;
