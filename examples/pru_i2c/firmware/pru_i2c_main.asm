@@ -136,6 +136,11 @@ I2C_GPIO_OUT_CTRL                   .set    ICSSM0_PRU1_GPIO_OUT_CTRL
 ;   R20-R21  next IEP compare value (64-bit), R22 frequency word.
 ;   R23      shadow of I2C_GPIO_OUT_CTRL (open-drain SCL/SDA), R26 its address.
 
+; Smallest distance, in IEP counts, at which RELEASE_SCL_WAIT_HIGH arms the
+; next compare: 30 IEP clocks at DEFAULT_INC = 5. It covers the instructions
+; from reading the counter to clearing the old event.
+I2C_IEP_MIN_LEFT                    .set    150
+
 ; Transfer flags in R19.b3 (cleared at the start of every transfer)
 SMB_F_PEC                           .set    0   ; update the PEC CRC
 SMB_F_PECTX                         .set    1   ; last write-phase byte is the PEC
@@ -260,8 +265,8 @@ TASK_LOOP_100Khz:
 IEP_CHECK_EVENT0:
     I2C_WAIT_FOR_IEP_CMP
     
-    ; clear IEP CMP event and interrupt associated with it.
-    I2C_IEP_INTC_CLEAR_EVENT IEP_CHECK_EVENT0
+    ; clear the IEP CMP event and arm the next one
+    I2C_IEP_CLEAR_EVENT IEP_CHECK_EVENT0
 
     ;perform the i2c wave transition 
     I2C_WAVE_FUNCTION0
@@ -280,8 +285,8 @@ TASK_LOOP_400Khz:
 IEP_CHECK_EVENT1:
     I2C_WAIT_FOR_IEP_CMP
     
-    ; clear IEP CMP event and interrupt associated with it.
-    I2C_IEP_INTC_CLEAR_EVENT IEP_CHECK_EVENT1
+    ; clear the IEP CMP event and arm the next one
+    I2C_IEP_CLEAR_EVENT IEP_CHECK_EVENT1
 
     ;perform the i2c wave transition 
     I2C_WAVE_FUNCTION0
@@ -301,8 +306,8 @@ TASK_LOOP_1Mhz:
 IEP_CHECK_EVENT2:
     I2C_WAIT_FOR_IEP_CMP
     
-    ; clear IEP CMP event and interrupt associated with it.
-    I2C_IEP_INTC_CLEAR_EVENT IEP_CHECK_EVENT2
+    ; clear the IEP CMP event and arm the next one
+    I2C_IEP_CLEAR_EVENT IEP_CHECK_EVENT2
 
     ;perform the i2c wave transition 
     I2C_WAVE_FUNCTION0
@@ -558,7 +563,6 @@ SETUP_I2C_SMBUS_CTRL:
     SET     R16, R16, ICSS_I2C_PEC_BIT
 SETUP_I2C_NO_PEC:
     LBBO    &R18.w2, R10, ICSS_I2C_SCL_TIMEOUT_OFFSET, 2
-    LDI     R18.w0, 0
     UPDATE_NEXT_LOCAL_STATE RAISE_HOST_INTERRUPT_MEM_FOR_READY
     
     ;debug code 
@@ -942,7 +946,7 @@ SMBUS_MODE_10BIT:
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 SET_SCL_SDA_HIGH:
     SET_SDA_PIN_HIGH
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     UPDATE_NEXT_LOCAL_STATE SLAVE_ADDRESS_SETUP
     STATE_TASK_OVER
 
@@ -1000,7 +1004,6 @@ DATA_COUNT_ERROR:
 ;  START condition: SDA low while SCL is high. SMBus always sends START.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 START_CONDITION_SDA_LOW:
-    WAIT_SCL_HIGH
     QBBS    START_CONDITION_SDA_LOW_DO, R19.b3, SMB_F_SMB
     QBBC    START_CONDITION_SDA_LOW_RETURN, R16, ICSS_I2C_START_BIT
 START_CONDITION_SDA_LOW_DO:
@@ -1041,12 +1044,12 @@ ADDRESS_SDA_CONTINUE:
     STATE_TASK_OVER
 
 ADDRESS_SCL_BEGIN:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     UPDATE_NEXT_LOCAL_STATE ADDRESS_SDA_READ
     STATE_TASK_OVER
 
+;  SCL high period
 ADDRESS_SDA_READ:
-    WAIT_SCL_HIGH
     UPDATE_NEXT_LOCAL_STATE ADDRESS_SCL_END
     STATE_TASK_OVER
 
@@ -1069,13 +1072,12 @@ ADDRESS_ACK_BEGIN:
     STATE_TASK_OVER
 
 ADDRESS_ACK_SCL_BEGIN:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     AND     R15.b0, R15.b0, 0x00
     UPDATE_NEXT_LOCAL_STATE ADDRESS_ACK_READ
     STATE_TASK_OVER
 
 ADDRESS_ACK_READ:
-    WAIT_SCL_HIGH
     READ_SDA_PIN_ACK
     UPDATE_NEXT_LOCAL_STATE ADDRESS_ACK_SCL_END
     STATE_TASK_OVER
@@ -1140,13 +1142,12 @@ RSTART_SDA_HIGH:
     STATE_TASK_OVER
 
 RSTART_SCL_HIGH:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     UPDATE_NEXT_LOCAL_STATE RSTART_SETUP
     STATE_TASK_OVER
 
 ;  repeated START setup time (tSU;STA): SCL high for two ticks before SDA falls
 RSTART_SETUP:
-    WAIT_SCL_HIGH
     UPDATE_NEXT_LOCAL_STATE RSTART_SDA_LOW
     STATE_TASK_OVER
 
@@ -1204,13 +1205,12 @@ COMPLETE_WITH_NO_STOP:
 ;  was already reported; an SMBus read with PEC must end with a zero CRC.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 STOP_CONDITION_SCL_HIGH:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     UPDATE_NEXT_LOCAL_STATE STOP_CONDITION_SETUP
     STATE_TASK_OVER
 
 ;  STOP setup time (tSU;STO): SCL high for two ticks before SDA rises
 STOP_CONDITION_SETUP:
-    WAIT_SCL_HIGH
     UPDATE_NEXT_LOCAL_STATE STOP_CONDITION_SDA_HIGH
     STATE_TASK_OVER
 
@@ -1250,7 +1250,6 @@ NO_STOP_CONDITION_SCL_HIGH:
 SCL_LOW_TIMEOUT:
     SET_SDA_PIN_HIGH
     SET_SCL_PIN_HIGH
-    LDI     R18.w0, 0
     LDI     TEMP_REG4.w0, TIME_OUT_ERROR
     SBBO    &TEMP_REG4, R10, ICSS_I2C_COMMAND_OFFSET, 2
     UPDATE_NEXT_LOCAL_STATE RAISE_HOST_INTERRUPT_MEM_FOR_READY

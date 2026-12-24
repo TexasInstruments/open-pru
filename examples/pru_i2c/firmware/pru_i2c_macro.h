@@ -84,7 +84,7 @@ ENABLE_XIN_XOUT_SHITFTING    .macro
 ;   PEAK cycles:
 ;       Unbounded by design: this is the scheduler tick. It returns at most
 ;       one IEP compare period after the previous tick. The compare is armed
-;       by I2C_SETUP_IEP_COUNTER and re-armed by I2C_IEP_INTC_CLEAR_EVENT, and
+;       by I2C_SETUP_IEP_COUNTER and re-armed by I2C_IEP_NEXT_TICK, and
 ;       the shared IEP counter is never stopped by this firmware, so the wait
 ;       always terminates. There is no other time base to time it out against.
 ;   Pseudo code:
@@ -112,56 +112,55 @@ WAIT_FOR_INT?:
 
 ;************************************************************************************
 ;
-;   Macro: I2C_IEP_INTC_CLEAR_EVENT
+;   Macro: I2C_IEP_NEXT_TICK
 ;
-;   Clear the iep cmp event and intc event 
-;   
-;   PEAK cycles:
-;       
+;   Clear this core's IEP compare event and arm the compare for the next tick.
+;
 ;   Pseudo code:
-;       status = IEP_CMP_STATUS_REG
-;       if(status.I2C_IEP_CMP_STATUS_BIT == 0)
-;           goto arg1                       ; no tick pending for this core
 ;       IEP_CMP_STATUS_REG = 1 << I2C_IEP_CMP_STATUS_BIT   ; write-1-to-clear
 ;       next_compare += I2C_GLOBAL_FREQ_REG.w2             ; 64-bit add
-;       I2C_IEP_CMP_REG = next_compare                     ; re-arm this core
-;       ICSS_INTC_SECR1 = 0x0080                           ; clear the INTC event
+;       I2C_IEP_CMP_REG = next_compare
+;
+;   Parameters:
+;      None
+;
+;   Registers modified:
+;      TEMP_REG1 (scratch)
+;      IEP_COUNTER_NEXT_VAL1, IEP_COUNTER_NEXT_VAL2 (next compare value)
+;
+;************************************************************************************
+I2C_IEP_NEXT_TICK    .macro
+    ; write-1-to-clear only this core's bit: the other PRU shares the register
+    LDI     TEMP_REG1, 0
+    SET     TEMP_REG1, TEMP_REG1, I2C_IEP_CMP_STATUS_BIT
+    SBCO    &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_CMP_STATUS_REG, 4
+
+    ADD     IEP_COUNTER_NEXT_VAL1, IEP_COUNTER_NEXT_VAL1, I2C_GLOBAL_FREQ_REG.w2
+    ADC     IEP_COUNTER_NEXT_VAL2, IEP_COUNTER_NEXT_VAL2, 0x00
+    SBCO    &IEP_COUNTER_NEXT_VAL1, ICSS_IEP_CONST, I2C_IEP_CMP_REG, 8
+    .endm
+
+;************************************************************************************
+;
+;   Macro: I2C_IEP_CLEAR_EVENT
+;
+;   Start the next tick if this core's compare event is pending. The firmware
+;   polls the IEP compare status only, so there is no INTC event to clear.
 ;
 ;   Parameters:
 ;      arg1 - required, a label in the caller that is jumped to when no compare
 ;             event is pending for this core (the "no tick yet" continuation)
 ;
-;   Returns:
-;      None
-;
 ;   Registers modified:
-;      TEMP_REG1, TEMP_REG2.w0 (scratch)
-;      IEP_COUNTER_NEXT_VAL1, IEP_COUNTER_NEXT_VAL2 (next compare value)
+;      see I2C_IEP_NEXT_TICK
 ;
 ;************************************************************************************
-I2C_IEP_INTC_CLEAR_EVENT    .macro    arg1
-
-    ; clear the IEP compare event happened
-    LBCO   &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_CMP_STATUS_REG, 4
-    QBBS    IEP_INTC_CLEAR?, TEMP_REG1, I2C_IEP_CMP_STATUS_BIT
+I2C_IEP_CLEAR_EVENT    .macro    arg1
+    LBCO    &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_CMP_STATUS_REG, 4
+    QBBS    IEP_CLEAR?, TEMP_REG1, I2C_IEP_CMP_STATUS_BIT
     JMP     arg1
-IEP_INTC_CLEAR?:
-
-    ; write-1-to-clear only this core's bit: the other PRU shares the register
-    LDI     TEMP_REG1, 0
-    SET     TEMP_REG1, TEMP_REG1, I2C_IEP_CMP_STATUS_BIT
-    SBCO   &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_CMP_STATUS_REG, 4
-
-    ;Set compare values
-    ADD     IEP_COUNTER_NEXT_VAL1, IEP_COUNTER_NEXT_VAL1, I2C_GLOBAL_FREQ_REG.w2
-    ADC     IEP_COUNTER_NEXT_VAL2, IEP_COUNTER_NEXT_VAL2, 0x00
-    SBCO    &IEP_COUNTER_NEXT_VAL1, ICSS_IEP_CONST, I2C_IEP_CMP_REG, 8
-
-    ; Clear the intc interrupt event flag
-    LDI    TEMP_REG1.w0, 0x0080
-    LDI    TEMP_REG2.w0, ICSS_INTC_SECR1
-    SBCO   &TEMP_REG1, ICSS_INTC_CONST, TEMP_REG2.w0, 4
-    
+IEP_CLEAR?:
+    I2C_IEP_NEXT_TICK
     .endm
 
 ;************************************************************************************
@@ -190,8 +189,9 @@ IEP_INTC_CLEAR?:
 ;      R27..R29 as scratch, update the context registers, and update R23 (the
 ;      GPIO_OUT_CTRL shadow) through the open-drain pin macros. The
 ;      SETUP_I2C_SCL_SDA_HIGH state also loads R26 (GPIO_OUT_CTRL address) and
-;      clears the SCL and SDA bits of R30. R20..R22 (scheduler: compare value,
-;      frequency word) are not written by the states.
+;      clears the SCL and SDA bits of R30. R20..R21 (scheduler: compare value)
+;      are moved by RELEASE_SCL_WAIT_HIGH, R22 (frequency word) is not written
+;      by the states.
 ;
 ;************************************************************************************
 I2C_WAVE_FUNCTION0    .macro
@@ -267,7 +267,7 @@ STATE_TASK_OVER    .macro
 ;   R23 is a shadow copy of that register and R26 holds its address, both
 ;   set up in SETUP_I2C_SCL_SDA_HIGH, so a pin change is a single store.
 ;   A target can therefore hold SCL low (clock stretching, see
-;   WAIT_SCL_HIGH) and the master never fights a target on SDA.
+;   RELEASE_SCL_WAIT_HIGH) and the master never fights a target on SDA.
 ;
 ;   PEAK cycles:
 ;       2 + store
@@ -298,35 +298,73 @@ SET_SDA_PIN_LOW  .macro
 
 ;************************************************************************************
 ;
-;   Macro: WAIT_SCL_HIGH
+;   Macro: RELEASE_SCL_WAIT_HIGH
 ;
-;   Clock stretching. Put at the top of every state that runs one tick after
-;   SCL was released. If a target still holds SCL low, return without
-;   advancing the state, so the same state runs again on the next tick.
-;   R18.w0 counts the ticks SCL has been held low; when it reaches the limit
-;   in R18.w2 (ICSS_I2C_SCL_TIMEOUT_OFFSET, 0 = no limit) the transfer is
-;   abandoned with TIME_OUT_ERROR (SCL_LOW_TIMEOUT).
-;   When SCL comes up after being held, wait one more tick before going on,
-;   so the high period is counted from the moment SCL actually rose and is
-;   never shorter than without stretching (tHIGH).
+;   Release SCL, wait until it is really high, and restart the tick from that
+;   moment. A target may hold SCL low (clock stretching), and the pull-up needs
+;   time to raise the line. Either way the next tick moves by the time SCL took
+;   to rise, so SCL stays high for two full ticks (tHIGH) however late it rose,
+;   and no extra tick is added after a stretch.
+;
+;   The state does not return to the scheduler while it waits, so a core can
+;   run only one I2C instance. Only this core's compare value moves. The IEP
+;   counter, which both PRUs share, keeps running.
+;
+;   R18.w0 counts the ticks SCL has been held low. When it reaches the limit in
+;   R18.w2 (ICSS_I2C_SCL_TIMEOUT_OFFSET, 0 = no limit) the transfer is abandoned
+;   with TIME_OUT_ERROR (SCL_LOW_TIMEOUT).
+;
+;   Pseudo code:
+;       release SCL
+;       left = next_compare - IEP_COUNT          ; rest of this tick
+;       while (SCL is low)
+;           if (tick elapsed)
+;               start the next tick
+;               if (++R18.w0 >= R18.w2 && R18.w2 != 0)
+;                   next state = SCL_LOW_TIMEOUT; return to the scheduler
+;       next_compare = IEP_COUNT + left
 ;
 ;   Registers modified:
-;      R18.w0, R13.w0 (on timeout)
+;      TEMP_REG1, TEMP_REG2, TEMP_REG7 (scratch), R18.w0, R23
+;      IEP_COUNTER_NEXT_VAL1, IEP_COUNTER_NEXT_VAL2 (next compare value)
+;      R13.w0 (on timeout)
 ;
 ;************************************************************************************
-WAIT_SCL_HIGH    .macro
-    QBBS    scl_high?, R31, R14.b0
-    ADD     R18.w0, R18.w0, 1
-    QBEQ    scl_wait?, R18.w2, 0
-    QBLT    scl_wait?, R18.w2, R18.w0
-    LDI     R13.w0, $CODE(SCL_LOW_TIMEOUT)
-scl_wait?:
-    STATE_TASK_OVER
-scl_high?:
-    QBEQ    scl_ok?, R18.w0, 0
+RELEASE_SCL_WAIT_HIGH    .macro
+    SET_SCL_PIN_HIGH
+    LBCO    &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_COUNT_REG, 4
+    SUB     TEMP_REG7, IEP_COUNTER_NEXT_VAL1, TEMP_REG1
     LDI     R18.w0, 0
+
+    ; INTENTIONALLY_UNBOUNDED_LOOP when R18.w2 is 0: the host asked for no limit
+scl_poll?:
+    QBBS    scl_high?, R31, R14.b0
+    LBCO    &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_CMP_STATUS_REG, 4
+    QBBC    scl_poll?, TEMP_REG1, I2C_IEP_CMP_STATUS_BIT
+    I2C_IEP_NEXT_TICK
+    ADD     R18.w0, R18.w0, 1
+    QBEQ    scl_poll?, R18.w2, 0
+    QBLT    scl_poll?, R18.w2, R18.w0
+    LDI     R13.w0, $CODE(SCL_LOW_TIMEOUT)
     STATE_TASK_OVER
-scl_ok?:
+
+scl_high?:
+    LBCO    &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_COUNT_REG, 8
+    ; The compare value must still be ahead of the counter when it is written,
+    ; or the event never comes. left > one tick means it was negative: the
+    ; release itself came after the tick had ended.
+    QBLT    scl_left_min?, TEMP_REG7, I2C_GLOBAL_FREQ_REG.w2
+    QBLE    scl_left_ok?, TEMP_REG7, I2C_IEP_MIN_LEFT
+scl_left_min?:
+    LDI     TEMP_REG7, I2C_IEP_MIN_LEFT
+scl_left_ok?:
+    ADD     IEP_COUNTER_NEXT_VAL1, TEMP_REG1, TEMP_REG7
+    ADC     IEP_COUNTER_NEXT_VAL2, TEMP_REG2, 0x00
+    SBCO    &IEP_COUNTER_NEXT_VAL1, ICSS_IEP_CONST, I2C_IEP_CMP_REG, 8
+    ; drop an event of the old compare value that came in meanwhile
+    LDI     TEMP_REG1, 0
+    SET     TEMP_REG1, TEMP_REG1, I2C_IEP_CMP_STATUS_BIT
+    SBCO    &TEMP_REG1, ICSS_IEP_CONST, ICSS_IEP_CMP_STATUS_REG, 4
     .endm
 
 ;************************************************************************************
@@ -685,18 +723,17 @@ tx_data_sda_continue?:
     STATE_TASK_OVER
 
 ;
-;  release SCL
+;  release SCL (waits here while a target stretches the clock)
 ;
 tx_data_scl_begin?:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     LDI     R13.w0, $CODE(tx_data_sda_read?)
     STATE_TASK_OVER
 
 ;
-;  SCL high period (waits here while a target stretches the clock)
+;  SCL high period
 ;
 tx_data_sda_read?:
-    WAIT_SCL_HIGH
     LDI     R13.w0, $CODE(tx_data_scl_end?)
     STATE_TASK_OVER
 
@@ -726,15 +763,14 @@ tx_data_ack_begin?:
 ;  release SCL for the ACK bit
 ;
 tx_data_ack_scl_begin?:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     LDI     R13.w0, $CODE(tx_data_ack_read?)
     STATE_TASK_OVER
 
 ;
-;  sample the ACK bit once SCL is high
+;  sample the ACK bit in the middle of the SCL high period
 ;
 tx_data_ack_read?:
-    WAIT_SCL_HIGH
     READ_SDA_PIN_ACK
     LDI     R13.w0, $CODE(tx_data_ack_scl_end?)
     STATE_TASK_OVER
@@ -870,16 +906,15 @@ rx_data_sda_begin?:
 ;  release SCL for the data bit
 ;
 rx_data_scl_begin?:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     LSL     arg1, arg1, 1
     LDI     R13.w0, $CODE(rx_data_sda_read?)
     STATE_TASK_OVER
 
 ;
-;  sample SDA into the LSB once SCL is high
+;  sample SDA into the LSB in the middle of the SCL high period
 ;
 rx_data_sda_read?:
-    WAIT_SCL_HIGH
     QBBS    rx_data_sda_high?, R31, R14.b1
     AND     arg1, arg1, 0xFE
     JMP     rx_data_sda_read_continue?
@@ -957,15 +992,14 @@ rx_data_nack_begin?:
 ;  release SCL for the ACK/NACK bit
 ;
 rx_data_ack_scl_begin?:
-    SET_SCL_PIN_HIGH
+    RELEASE_SCL_WAIT_HIGH
     LDI     R13.w0, $CODE(rx_data_ack_read?)
     STATE_TASK_OVER
 
 ;
-;  ACK/NACK high period (waits here while a target stretches the clock)
+;  ACK/NACK high period
 ;
 rx_data_ack_read?:
-    WAIT_SCL_HIGH
     LDI     R13.w0, $CODE(rx_data_ack_scl_end?)
     STATE_TASK_OVER
 
@@ -996,13 +1030,12 @@ rx_mode_continue?:
 ;
 ;   Macro: I2C_TRANSFER_INIT
 ;
-;   Reset the per-transfer state: PEC, command code, flags (R19), the
-;   SCL-low counter and the transmit stream base (R11 = Tx buffer).
+;   Reset the per-transfer state: PEC, command code, flags (R19) and the
+;   transmit stream base (R11 = Tx buffer).
 ;
 ;************************************************************************************
 I2C_TRANSFER_INIT    .macro
     LDI     R19, 0
-    LDI     R18.w0, 0
     LDI     R11.w0, ICSS_I2C_INSTANCE0_TX_MEM
     .endm
 

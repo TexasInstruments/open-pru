@@ -56,8 +56,10 @@ LED driver, with the MCU I2C1 controller reading back every PRU transfer:
 * TPIC2810 register writes, read back by the MCU
 * an 8-byte EEPROM write and restore, each read back by the MCU
 
-Later commits only add the selector-to-increment fallback, which the R5F
-application does not use because it always writes the IEP increment.
+Later commits add the selector-to-increment fallback, which the R5F application
+does not use because it always writes the IEP increment, and the tick restart
+on the SCL rise (see "Open-drain bus and clock stretching"). The tick restart
+has been checked in simulation only. It has **not run on a board**.
 
 The only firmware change for that board was the AM263x `ICSSM_PRUx_GPIO_OUT_CTRL`
 addresses (MSS_CTRL `0x50D00824`/`0x50D00828`). That change and the AM263x
@@ -152,13 +154,23 @@ SMBus uses 7-bit addresses only.
 The firmware never drives SCL or SDA high. It keeps both R30 bits at 0 and
 switches each line with its bit in the `ICSSM0_PRUx_GPIO_OUT_CTRL` register of
 MSS_CTRL (PRU0 at 0x50D00810, PRU1 at 0x50D00814): 1 = output disabled, so the
-pull-up takes the line high, 0 = driven low. After releasing SCL it waits
-until SCL reads high, so targets can stretch the clock (up to
-`ICSS_I2C_SCL_TIMEOUT_OFFSET`). Both pads therefore need the input path
+pull-up takes the line high, 0 = driven low. Both pads therefore need the input path
 ("rx" in SysConfig) and a pull-up. The R5F example sets both
 `OUTDISABLE` bits (released) before it starts the PRU. The firmware selects
 the register of the core it is built for (`-DPRU0` / `-DPRU1`, and `-DICSSM1`
 for ICSSM1).
+
+After releasing SCL the firmware waits until SCL reads high, and then restarts
+its tick from that moment. Targets can stretch the clock by any amount up to
+`ICSS_I2C_SCL_TIMEOUT_OFFSET`. SCL stays high for two ticks after it really
+rose, and a stretch adds no delay beyond its own length. This has two
+consequences:
+
+* The SCL period grows by the rise time of the line, so strong pull-ups give a
+  faster bus. In simulation the "400 kHz" setting runs at 364 kHz with an ideal
+  line and at 331 kHz with a 300 ns rise time.
+* A PRU core can run only one I2C instance, because it does not return to its
+  scheduler while it waits.
 
 # Pin assignment (AM261x-LP)
 
@@ -264,7 +276,7 @@ was not accepted.
   that define instead (`PRU_I2C_IEP_INCREMENT`). The tick is the larger of
   1/(4 x `PRU_I2C_BUS_HZ`) and 0.68 us, so that SCL low meets the Fast-mode
   minimum of 1.3 us. At 250 MHz and 400 kHz that is 170 IEP clocks per tick,
-  about 368 kHz. The same floor gave 367.6 kHz on an LP-AM263 (200 MHz IEP
+  about 368 kHz before the SCL rise time is added. The same floor gave 367.6 kHz on an LP-AM263 (200 MHz IEP
   clock), computed from the IEP settings, not measured with a scope.
 * The example polls the IRQ flag instead of using the PRU interrupt.
 * The example is built for NORTOS on the r5fss0-0 core of the AM261x-LP only.

@@ -198,8 +198,8 @@ typedef enum PRUICSS_PruCores_e
 #define IEP_CMP_INCREMENT_HALF_VAL_400KHZ          (0x00000138U)
 
 /* The iep counter increment value for 100KHz value */
-//  4 I2C instances, time-slice 125 (625/5) cycles.
-//  => bus clock time is 125*4*4/200e6 = 10 usec.
+//  1 I2C instance, time-slice 500 (2500/5) cycles.
+//  => bus clock time is 500*4/200e6 = 10 usec.
 //  => bus clock speed is 1/10e-6 = 100 kHz
 #define IEP_CMP_INCREMENT_VAL_100KHZ          (0x000009C4U)  //  100 kHz, 1x instances
 #define IEP_CMP_INCREMENT_HALF_VAL_100KHZ     (0x000004e1U)  // 
