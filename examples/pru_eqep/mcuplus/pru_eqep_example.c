@@ -395,13 +395,13 @@ void pru_eqep_example_main(void *args)
     ABZHandle[5]->z_cnt_base = (uint32_t *)((uint32_t)(ABZHandle[5]->baseMemAddr1) + CH0_Z_CNT_OFFSET);
 #endif
 
-    ABZHandle[0]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[0]->baseMemAddr1) + CH0_PCEF_OFFSET);
-    ABZHandle[1]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[1]->baseMemAddr1) + CH0_PCEF_OFFSET);
-    ABZHandle[2]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[2]->baseMemAddr1) + CH0_PCEF_OFFSET);
-    ABZHandle[3]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[3]->baseMemAddr1) + CH0_PCEF_OFFSET);
-    ABZHandle[4]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[4]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[0]->pcef_base = (uint32_t *)((uint32_t)(ABZHandle[0]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[1]->pcef_base = (uint32_t *)((uint32_t)(ABZHandle[1]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[2]->pcef_base = (uint32_t *)((uint32_t)(ABZHandle[2]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[3]->pcef_base = (uint32_t *)((uint32_t)(ABZHandle[3]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[4]->pcef_base = (uint32_t *)((uint32_t)(ABZHandle[4]->baseMemAddr1) + CH0_PCEF_OFFSET);
 #ifndef TEST_Z_PULSE
-    ABZHandle[5]->pcef_base = (uint8_t *)((uint32_t)(ABZHandle[5]->baseMemAddr1) + CH0_PCEF_OFFSET);
+    ABZHandle[5]->pcef_base = (uint32_t *)((uint32_t)(ABZHandle[5]->baseMemAddr1) + CH0_PCEF_OFFSET);
 #endif
     
     /* Initialize PRU ICSS for each channel */
@@ -518,7 +518,9 @@ void pru_eqep_example_main(void *args)
 #ifdef TEST_Z_PULSE
             /* Firmware increments the PRU-owned marker counter (Z_CNT) at each index marker, after
                latching QPOS to Z_LATCH. Host only reads Z_CNT and diffs it against its last value.
-               PCEF is sticky in firmware, so it is re-read every pass. */
+               PCEF is a PRU-owned u32 counter too (single-writer rule, like PHASE_ERR_CNT and the
+               pulse-loss counter): the host only reads and diffs it, never writes it, so no PCEF
+               event can be lost to a host clear. */
             uint32_t curr_z_cnt = HW_RD_REG32((uint32_t)ABZHandle[ch]->z_cnt_base);
             if (curr_z_cnt != ABZHandle[ch]->z_cnt_last_seen)
             {
@@ -534,16 +536,23 @@ void pru_eqep_example_main(void *args)
                     ch, ABZHandle[ch]->z_event_count, ABZHandle[ch]->z_latch,
                     HW_RD_REG32((uint32_t)ABZHandle[ch]->position_base),
                     ABZHandle[ch]->direction,
-                    HW_RD_REG8((uint32_t)ABZHandle[ch]->pcef_base));
+                    HW_RD_REG32((uint32_t)ABZHandle[ch]->pcef_base));
                 if (markers_missed > 0)
                 {
                     DebugP_log("[Z] Ch%d WARNING: %d marker(s) overwritten before the host read them (latch shows the most recent)\r\n",
                         ch, markers_missed);
                 }
             }
-            ABZHandle[ch]->pcef_flag = HW_RD_REG8((uint32_t)ABZHandle[ch]->pcef_base);
+            /* PCEF counter: diff against last-seen, set the host-local sticky flag on change */
+            uint32_t curr_pcef_count = HW_RD_REG32((uint32_t)ABZHandle[ch]->pcef_base);
+            if (curr_pcef_count != ABZHandle[ch]->pcef_count_last_seen)
             {
-                /* PCEF is sticky in firmware, so print only when it first becomes set */
+                ABZHandle[ch]->pcef_flag = 1;
+                ABZHandle[ch]->pcef_count_last_seen = curr_pcef_count;
+            }
+            ABZHandle[ch]->pcef_count = curr_pcef_count;
+            {
+                /* Print only when the flag first becomes set (one-shot) */
                 if (ABZHandle[ch]->pcef_flag != 0 && pcef_printed[ch] == 0)
                 {
                     pcef_printed[ch] = 1;
@@ -803,21 +812,19 @@ void EQEP_PRU_clearPulseLossFlag(uint8_t channel)
 }
 
 /**
- *  Clear the position counter error flag (PCEF) for a channel.
+ *  Clear the host-side position counter error flag (PCEF) for a channel.
  *
  *  Pseudocode:
  *      if channel is not in [0, 5]: log error and return without clearing
- *      write 0 to the channel's PCEF byte in DMEM1
  *      ABZHandle[channel]->pcef_flag = 0
  *      re-arm the one-shot PCEF print for this channel
  *
- *  Valid channels: 0 through 5 (one per PRU EQEP channel).
- *  Unlike the phase-error and pulse-loss flags, PCEF is a sticky byte owned by the firmware
- *  (it is only ever set to 1 by the PRU) and the host re-reads it every pass, so a host-local
- *  clear would be undone on the next loop. The host therefore writes the DMEM byte; the PCEF
- *  byte is the only Z-related byte the host writes (Z_CNT is read-only to the host). The PRU
- *  never reads or read-modify-writes this byte, so a single byte store is safe. A PCEF event that the PRU raises between the host's last read and
- *  this write would be lost; this is a very small window and is acceptable for a diagnostic flag.
+ *  Valid channels: 0 through NUM_CHANNELS-1 (5 when TEST_Z_PULSE is defined —
+ *  Ch5/TX_PRU1 is not loaded in the Z build and has no Z pin).
+ *  PCEF is a PRU-owned u32 counter in DMEM1 (single-owner rule, like the phase-error
+ *  and pulse-loss counters): the PRU increments it and the host only reads/diffs it.
+ *  This function only clears the R5F-local flag; it never touches PRU/DMEM, so no
+ *  PCEF event can be lost to a host clear.
  */
 void EQEP_PRU_clearPcefFlag(uint8_t channel)
 {
@@ -826,7 +833,7 @@ void EQEP_PRU_clearPcefFlag(uint8_t channel)
         DebugP_log("EQEP_PRU_clearPcefFlag: invalid channel %d (must be 0-%d)\n", channel, NUM_CHANNELS-1);
         return;
     }
-    HW_WR_REG8((uint32_t)ABZHandle[channel]->pcef_base, 0);
+    /* Only clears the R5F-local flag; never touches PRU/DMEM (single-owner rule) */
     ABZHandle[channel]->pcef_flag = 0;
     pcef_printed[channel] = 0;
 }

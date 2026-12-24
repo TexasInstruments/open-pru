@@ -186,8 +186,13 @@ z_is_marker:
 z_exp_rev:
     qbeq    z_apply, QPOS, 0
 z_pcef_set:
-    ldi     scratch, 1
-    sbco    &scratch, DMEM1, PCEF_OFFSET, 1
+    ; PCEF is a PRU-owned u32 counter (single-writer rule, same as Z_CNT and
+    ; PHASE_ERR_CNT): the PRU increments it and never reads it for logic, the
+    ; host only reads and diffs it. Unlike a sticky flag, no PCEF event can be
+    ; lost to a host clear, because the host never writes this field.
+    lbco    &scratch2, DMEM1, PCEF_OFFSET, 4
+    add     scratch2, scratch2, 1
+    sbco    &scratch2, DMEM1, PCEF_OFFSET, 4
 z_apply:
     sbco    &QPOS, DMEM1, Z_LATCH_OFFSET, 4     ; latch QPOS at the index marker
     ; Marker counter, written after the latch so a new count always has a valid latch behind it.
