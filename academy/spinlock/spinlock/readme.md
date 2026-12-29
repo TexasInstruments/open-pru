@@ -3,8 +3,12 @@
 ## Introduction
 
 This example shows how a PRU takes and releases the PRU_ICSSG local hardware
-spinlock from assembly. The same pattern written in C, with both PRUs
-contending for one lock, is in `spinlock_c`.
+spinlock from assembly. To test it, connect CCS to one PRU core and step through
+the code.
+
+This project does not show contention between the two cores. For that, see
+`spinlock_c`: it is written in C, both PRUs take turns with one lock, and you
+watch the result on two pins with an oscilloscope or logic analyzer.
 
 ## Overview
 
@@ -47,5 +51,8 @@ This project was tested on hardware with these software versions:
 1. Build the project from the top-level make (`make` in `academy`, or in this
    folder), with `DEVICE` set to `am243x` or `am64x` in `imports.mak`.
 2. Load and run the R5F image. It loads the firmware onto PRU0 and PRU1.
-3. Connect to a PRU core in CCS and step through `main` to watch `R1.b3` while
-   the core acquires and releases the lock.
+3. Connect to PRU0 or PRU1 in CCS. Both cores have already run to `halt` by now,
+   so reset the core you connected to.
+4. Step through `main` and watch `R1`. After the `xin`, bit 0 of `R1.b3` is 1:
+   this core owns the lock. The other core is halted and has released the lock,
+   so the first attempt succeeds.

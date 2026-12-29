@@ -59,7 +59,7 @@ spinlock/spinlock
 * How to acquire and release the PRU_ICSSG local hardware spinlock (assembly)
 
 spinlock/spinlock_c
-* How PRU0 and PRU1 share a resource through the hardware spinlock (C)
+* How to acquire and release the PRU_ICSSG local hardware spinlock (C)
 
 uart/uart_loopback
 * Loopback example with the PRU hardware UART peripheral

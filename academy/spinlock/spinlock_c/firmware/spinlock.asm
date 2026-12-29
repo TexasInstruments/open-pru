@@ -22,6 +22,10 @@
 ;       - RELEASE: an XOUT with the same lock id in R1.b0 frees the lock. The
 ;         XOUT operand is R1.b3, as for the acquire; the lock id is still
 ;         taken from R1.b0, so R1.b0 must hold the id when the XOUT runs.
+;
+;   Register use: R0-R1 and R14-R29 are save-on-call. The C compiler has already
+;   saved any of them it still needs before it calls these functions, so they
+;   may use R1 and R14 freely.
 ;******************************************************************************
 
 ; Required for building .out with an assembly file

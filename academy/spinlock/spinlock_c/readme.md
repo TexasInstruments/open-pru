@@ -4,8 +4,10 @@
 
 This example shows PRU0 and PRU1 sharing a resource through the PRU_ICSSG local
 hardware spinlock. Each core drives a debug pin while it holds the lock, so a
-scope or logic analyzer shows the two cores taking turns. The same lock, used
-from assembly only, is in `spinlock`.
+scope or logic analyzer shows the two cores taking turns.
+
+The `spinlock` project uses the same lock from assembly and is tested in a
+different way: you step through one core in CCS, with no contention.
 
 ## Overview
 
