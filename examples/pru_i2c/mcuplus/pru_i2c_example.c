@@ -118,8 +118,15 @@
 
 /* 7-bit address of the I2C target used for the demo transfers */
 #define PRU_I2C_TARGET_ADDR     (0x50U)
-/* Register pointer (first byte of every demo transfer) */
-#define PRU_I2C_TARGET_REG      (0x00U)
+/* Memory address of the demo transfers, sent first in every write, most
+ * significant byte first. The AM261x-LP board EEPROM (CAT24M01 at 0x50) takes
+ * a 2-byte address. Set PRU_I2C_TARGET_REG_LEN to 1 for a target with a
+ * 1-byte register pointer. 0x0400 is the offset the SDK EEPROM example uses. */
+#define PRU_I2C_TARGET_REG      (0x0400U)
+#define PRU_I2C_TARGET_REG_LEN  (2U)
+#if (PRU_I2C_TARGET_REG_LEN != 1U) && (PRU_I2C_TARGET_REG_LEN != 2U)
+#error "PRU_I2C_TARGET_REG_LEN must be 1 or 2"
+#endif
 /* Number of data bytes written and read back */
 #define PRU_I2C_TEST_LEN        (4U)
 /* Time to wait after a write before the target responds again. EEPROMs hold
@@ -415,7 +422,7 @@ static int32_t PruI2c_read(uint8_t targetAddr, uint8_t *rx, uint32_t len, uint16
 
 void pru_i2c_example_main(void *args)
 {
-    uint8_t  txBuf[PRU_I2C_TEST_LEN + 1U];
+    uint8_t  txBuf[PRU_I2C_TARGET_REG_LEN + PRU_I2C_TEST_LEN];
     uint8_t  rxBuf[PRU_I2C_TEST_LEN];
     uint16_t response;
     uint32_t i;
@@ -445,13 +452,16 @@ void pru_i2c_example_main(void *args)
     if (testStatus == SystemP_SUCCESS)
     {
         /* 1. write pointer + data bytes */
-        txBuf[0] = PRU_I2C_TARGET_REG;
+#if (PRU_I2C_TARGET_REG_LEN == 2U)
+        txBuf[0] = (uint8_t)(PRU_I2C_TARGET_REG >> 8U);
+#endif
+        txBuf[PRU_I2C_TARGET_REG_LEN - 1U] = (uint8_t)PRU_I2C_TARGET_REG;
         for (i = 0U; i < PRU_I2C_TEST_LEN; i++)
         {
-            txBuf[1U + i] = (uint8_t)(0xA5U ^ (i * 0x11U));
+            txBuf[PRU_I2C_TARGET_REG_LEN + i] = (uint8_t)(0xA5U ^ (i * 0x11U));
         }
-        status = PruI2c_write(PRU_I2C_TARGET_ADDR, txBuf, PRU_I2C_TEST_LEN + 1U, &response);
-        DebugP_log("Write %u bytes at pointer 0x%02X: response 0x%04X (%s)\r\n",
+        status = PruI2c_write(PRU_I2C_TARGET_ADDR, txBuf, PRU_I2C_TARGET_REG_LEN + PRU_I2C_TEST_LEN, &response);
+        DebugP_log("Write %u bytes at pointer 0x%04X: response 0x%04X (%s)\r\n",
                    PRU_I2C_TEST_LEN, PRU_I2C_TARGET_REG, response, PruI2c_responseToString(response));
         if (status != SystemP_SUCCESS)
         {
@@ -465,8 +475,8 @@ void pru_i2c_example_main(void *args)
         ClockP_usleep(PRU_I2C_WRITE_CYCLE_US);
 
         /* 2. set the pointer ... */
-        status = PruI2c_write(PRU_I2C_TARGET_ADDR, txBuf, 1U, &response);
-        DebugP_log("Write pointer 0x%02X: response 0x%04X (%s)\r\n",
+        status = PruI2c_write(PRU_I2C_TARGET_ADDR, txBuf, PRU_I2C_TARGET_REG_LEN, &response);
+        DebugP_log("Write pointer 0x%04X: response 0x%04X (%s)\r\n",
                    PRU_I2C_TARGET_REG, response, PruI2c_responseToString(response));
         if (status != SystemP_SUCCESS)
         {
@@ -492,8 +502,8 @@ void pru_i2c_example_main(void *args)
         /* 4. compare */
         for (i = 0U; i < PRU_I2C_TEST_LEN; i++)
         {
-            DebugP_log("  byte %u: wrote 0x%02X, read 0x%02X\r\n", i, txBuf[1U + i], rxBuf[i]);
-            if (txBuf[1U + i] != rxBuf[i])
+            DebugP_log("  byte %u: wrote 0x%02X, read 0x%02X\r\n", i, txBuf[PRU_I2C_TARGET_REG_LEN + i], rxBuf[i]);
+            if (txBuf[PRU_I2C_TARGET_REG_LEN + i] != rxBuf[i])
             {
                 testStatus = SystemP_FAILURE;
             }
