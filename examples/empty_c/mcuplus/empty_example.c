@@ -72,6 +72,14 @@ PRUICSS_Handle gPruIcss0Handle;
  *          be a multiple of 4. Each word is built with memcpy and the last one
  *          is zero padded, so nothing outside the array is read.
  *
+ *          Pseudocode:
+ *            for each 4 bytes of the array, starting at its first byte
+ *              take the bytes that are left, at most 4
+ *              copy them into a word that starts as zero
+ *              write the word to PRU memory at the same offset
+ *              if the write fails, return a failure at once
+ *            return success
+ *
  * \param   h           PRUICSS driver handle
  * \param   mem         PRUICSS memory to write, for example PRUICSS_DATARAM(0)
  * \param   byteOffset  Byte offset in that memory where the array goes
