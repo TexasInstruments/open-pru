@@ -86,13 +86,11 @@ SECTIONS {
 	.text:_c_int00*	>  0x0, PAGE 0
 
 	.text		>  RTU_IMEM, PAGE 0
-	/* All data RAM sections in one GROUP at the start of this core's data
-	 * RAM partition. fill = 0 makes the uninitialised ones part of the
-	 * hexpru data array (<prefix>_1), so the array always exists, starts
-	 * at the partition start and also clears .stack and .bss. The MCU+
-	 * host writes it at the partition start (MCU+ SDK PRU C loading
-	 * guide, step 3). Keep the GROUP first in
-	 * the partition. */
+	/* Place all data RAM sections in a single GROUP at the start of this core's
+	 * data RAM partition. Setting fill = 0 includes uninitialized sections in
+	 * the hexpru data array (<prefix>_1), ensuring the array always exists, starts
+	 * at the partition base, and automatically zero-initializes .stack and .bss.
+	 */
 	GROUP (DATA_RAM) > RTU1_DMEM_1, PAGE 1
 	{
 		.stack : fill = 0
