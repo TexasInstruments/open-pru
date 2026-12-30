@@ -90,6 +90,10 @@ ICSSM0_PRU0_GPIO_OUT_CTRL           .set    0x50D00810
 ICSSM0_PRU1_GPIO_OUT_CTRL           .set    0x50D00814
 ICSSM1_PRU0_GPIO_OUT_CTRL           .set    0x50D00818
 ICSSM1_PRU1_GPIO_OUT_CTRL           .set    0x50D0081C
+; IEP DIGIO_DATA_OUT_EN (PRU local address), used instead of GPIO_OUT_CTRL in
+; bidirectional mode (ICSS_I2C_USING_GPIO_BIDI_MODE). Same encoding:
+; 1 = released.
+IEP_DIGIO_DATA_OUT_EN               .set    0x0002E314
 
 ; Per-core resources. The IEP and the scratchpad banks are shared by both
 ; PRUs, so each core must use its own compare register, status bit, enable
@@ -101,7 +105,9 @@ I2C_IEP_CMP_REG                     .set    PRU0_IEP_CMP_REG
 I2C_IEP_CMP_ENABLE_BIT              .set    PRU0_IEP_CMP_ENABLE_BIT
 I2C_IEP_CMP_STATUS_BIT              .set    PRU0_IEP_CMP_STATUS_BIT
 I2C_CONTEXT_BANK                    .set    BANK0
-    .if $defined("ICSSM1")
+    .if (ICSS_I2C_USING_GPIO_BIDI_MODE == 1)
+I2C_GPIO_OUT_CTRL                   .set    IEP_DIGIO_DATA_OUT_EN
+    .elseif $defined("ICSSM1")
 I2C_GPIO_OUT_CTRL                   .set    ICSSM1_PRU0_GPIO_OUT_CTRL
     .else
 I2C_GPIO_OUT_CTRL                   .set    ICSSM0_PRU0_GPIO_OUT_CTRL
@@ -111,7 +117,9 @@ I2C_IEP_CMP_REG                     .set    PRU1_IEP_CMP_REG
 I2C_IEP_CMP_ENABLE_BIT              .set    PRU1_IEP_CMP_ENABLE_BIT
 I2C_IEP_CMP_STATUS_BIT              .set    PRU1_IEP_CMP_STATUS_BIT
 I2C_CONTEXT_BANK                    .set    BANK1
-    .if $defined("ICSSM1")
+    .if (ICSS_I2C_USING_GPIO_BIDI_MODE == 1)
+I2C_GPIO_OUT_CTRL                   .set    IEP_DIGIO_DATA_OUT_EN
+    .elseif $defined("ICSSM1")
 I2C_GPIO_OUT_CTRL                   .set    ICSSM1_PRU1_GPIO_OUT_CTRL
     .else
 I2C_GPIO_OUT_CTRL                   .set    ICSSM0_PRU1_GPIO_OUT_CTRL

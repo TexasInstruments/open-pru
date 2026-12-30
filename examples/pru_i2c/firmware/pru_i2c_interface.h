@@ -39,6 +39,16 @@
 
 #define PRUICSS_MAX_INSTANCE                           (2U)
 
+/* SCL/SDA pin control, shared by the firmware and the R5F build.
+ * 0: the firmware writes MSS_CTRL ICSSM0_PRUx_GPIO_OUT_CTRL.
+ * 1: bidirectional (EDIO) mode, AM261x only. The R5F hands the pins to the
+ *    IEP with MSS_CTRL CTRLMMR_ICSSM0_CTRLx GPM_BIDI, and the firmware writes
+ *    IEP DIGIO_DATA_OUT_EN, which is local to the ICSS and so faster.
+ * Rebuild the PRU firmware after changing it. */
+#ifndef ICSS_I2C_USING_GPIO_BIDI_MODE
+#define ICSS_I2C_USING_GPIO_BIDI_MODE              (0)
+#endif
+
 typedef enum PRUICSS_PruCores_e
 {
     PRUICCSS_PRU0,

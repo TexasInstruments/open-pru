@@ -146,10 +146,12 @@
 #include <pru0_load_bin.h>
 #define PRU_I2C_FIRMWARE        PRU0Firmware_0
 #define PRU_I2C_OUT_CTRL_REG    (CSL_MSS_CTRL_U_BASE + CSL_MSS_CTRL_ICSSM0_PRU0_GPIO_OUT_CTRL)
+#define PRU_I2C_BIDI_CTRL_REG   (CSL_MSS_CTRL_U_BASE + CSL_MSS_CTRL_CTRLMMR_ICSSM0_CTRL0)
 #else
 #include <pru1_load_bin.h>
 #define PRU_I2C_FIRMWARE        PRU1Firmware_0
 #define PRU_I2C_OUT_CTRL_REG    (CSL_MSS_CTRL_U_BASE + CSL_MSS_CTRL_ICSSM0_PRU1_GPIO_OUT_CTRL)
+#define PRU_I2C_BIDI_CTRL_REG   (CSL_MSS_CTRL_U_BASE + CSL_MSS_CTRL_CTRLMMR_ICSSM0_CTRL1)
 #endif
 
 /* Global words, shared by both PRU cores. The firmware reads them through
@@ -333,9 +335,22 @@ static int32_t PruI2c_init(void)
      * unlocked while the PRU runs. Unlocking and locking it again around
      * every write would cost the PRU two extra MSS_CTRL stores per edge. */
     SOC_controlModuleUnlockMMR(SOC_DOMAIN_ID_MAIN, MSS_CTRL_PARTITION0);
+#if (ICSS_I2C_USING_GPIO_BIDI_MODE == 1)
+    /* Bidirectional mode: hand the pins to IEP DIGIO_DATA_OUT_EN (GPM_BIDI).
+     * DATA_OUT_EN resets to 0 (driven), so release the pins there first. */
+    reg = HW_RD_REG32(hwAttrs->iep0RegBase + CSL_ICSS_M_PR1_IEP0_SLV_DIGIO_DATA_OUT_EN_REG);
+    reg |= (1U << PRU_I2C_SCL_PIN) | (1U << PRU_I2C_SDA_PIN);
+    HW_WR_REG32(hwAttrs->iep0RegBase + CSL_ICSS_M_PR1_IEP0_SLV_DIGIO_DATA_OUT_EN_REG, reg);
+    reg = HW_RD_REG32(PRU_I2C_BIDI_CTRL_REG);
+    reg |= (1U << PRU_I2C_SCL_PIN) | (1U << PRU_I2C_SDA_PIN);
+    HW_WR_REG32(PRU_I2C_BIDI_CTRL_REG, reg);
+    /* The firmware does not write MSS_CTRL in this mode, so lock it again */
+    SOC_controlModuleLockMMR(SOC_DOMAIN_ID_MAIN, MSS_CTRL_PARTITION0);
+#else
     reg = HW_RD_REG32(PRU_I2C_OUT_CTRL_REG);
     reg |= (1U << PRU_I2C_SCL_PIN) | (1U << PRU_I2C_SDA_PIN);
     HW_WR_REG32(PRU_I2C_OUT_CTRL_REG, reg);
+#endif
 
     /* Load the firmware, this also starts the PRU core */
     status = PRUICSS_loadFirmware(gPruIcss0Handle, PRU_I2C_PRU_CORE,
