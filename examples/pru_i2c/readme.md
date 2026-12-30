@@ -34,8 +34,8 @@ build infrastructure for this project; building for any other device prints
 
 # Validated HW & SW
 
-The AM261x-LP build in this project has **not been run on an AM261x-LP**. The
-PRU firmware has run on an LP-AM263 (AM263x) board, see below.
+The R5F example has run on an AM261x-LP against the on-board EEPROM, see
+below. The PRU firmware has also run on an LP-AM263 (AM263x) board.
 
  Item                       | Version
  ---------------------------|-----------
@@ -43,8 +43,16 @@ PRU firmware has run on an LP-AM263 (AM263x) board, see below.
  Build: PRU compiler        | ti-cgt-pru 2.3.3
  Build: R5F compiler        | ti-cgt-armllvm 4.0.4.LTS
  Build: SysConfig           | 1.26.0
- Hardware run (AM261x-LP)   | not done
+ Hardware run (AM261x-LP)   | PRU1 firmware, AM261x MCU+ SDK 11.00.00.29, ti-cgt-armllvm 4.0.1.LTS
  Hardware run (LP-AM263)    | PRU1 firmware, AM263x MCU+ SDK 26.01.00.08, ti-cgt-armllvm 4.0.4.LTS, SysConfig 1.28
+
+AM261x-LP run: the example ran at the "400 kHz" setting (about 368 kHz,
+computed, not measured) with PR0_PRU1_GPIO18/19 (J1.4/J1.3) wired to the
+I2C0 bus of the board (J1.9 SCL, J1.10 SDA) and the board's I2C0 pull-ups, no
+external resistors. The on-board CAT24M01 EEPROM answered at 0x50 (2-byte
+memory address). The write / read back / compare of the example at offset
+0x0400 passed with both pin control modes (`ICSS_I2C_USING_GPIO_BIDI_MODE` 0
+and 1, see "Open-drain bus and clock stretching").
 
 LP-AM263 run: the PRU firmware at commit 8f4c1c2c ran at 100 kHz and at the
 "400 kHz" setting (367.6 kHz with the 200 MHz IEP clock and the 0.68 us tick
@@ -59,7 +67,8 @@ LED driver, with the MCU I2C1 controller reading back every PRU transfer:
 Later commits add the selector-to-increment fallback, which the R5F application
 does not use because it always writes the IEP increment, and the tick restart
 on the SCL rise (see "Open-drain bus and clock stretching"). The tick restart
-has been checked in simulation only. It has **not run on a board**.
+has been checked in simulation and is part of the AM261x-LP run above; it has
+not run on the LP-AM263.
 
 The only firmware change for that board was the AM263x `ICSSM_PRUx_GPIO_OUT_CTRL`
 addresses (MSS_CTRL `0x50D00824`/`0x50D00828`). That change and the AM263x
@@ -119,13 +128,19 @@ in the data RAM with a timeout. An interrupt can be added with the
    `ICSS_I2C_TX_CMD` or `ICSS_I2C_RX_CMD`. Wait for the IRQ flag, read the
    response (and the RX buffer for a read), clear the IRQ flag.
 
-The demo uses a generic EEPROM-style target (default address 0x50) that
-takes a one byte pointer followed by data:
+The demo uses an EEPROM-style target (default: the CAT24M01 at 0x50 on the
+AM261x-LP I2C0 bus) that takes a memory address followed by data. The address
+is `PRU_I2C_TARGET_REG_LEN` bytes, MSB first (2 for the CAT24M01, 1 for small
+EEPROMs such as a 24C02):
 
-1. write `[pointer, d0, d1, d2, d3]`
+1. write `[address, d0, d1, d2, d3]` (default address 0x0400)
 2. wait 10 ms for the internal write cycle of the target
-3. write `[pointer]` (STOP is sent, the target keeps its pointer)
+3. write `[address]` (STOP is sent, the target keeps its address)
 4. read 4 bytes and compare them with what was written
+
+The address length must match the target. With a 1-byte address, a CAT24M01
+takes the first data byte as the low address byte and stores the rest there,
+so the read back does not match.
 
 ## SMBus
 
@@ -159,6 +174,55 @@ pull-up takes the line high, 0 = driven low. Both pads therefore need the input 
 `OUTDISABLE` bits (released) before it starts the PRU. The firmware selects
 the register of the core it is built for (`-DPRU0` / `-DPRU1`, and `-DICSSM1`
 for ICSSM1).
+
+MSS_CTRL is write-locked, and writes to a locked partition are dropped
+without an error. The R5F example unlocks it
+(`SOC_controlModuleUnlockMMR(SOC_DOMAIN_ID_MAIN, MSS_CTRL_PARTITION0)`) before
+it starts the PRU and leaves it unlocked, because the firmware writes
+`GPIO_OUT_CTRL` on every edge. Without the unlock nothing moves on the bus:
+the first transfer fails with `ADDRESS_ACKNOWLDEGE_FAILED`.
+
+### Bidirectional (EDIO) pin mode, AM261x
+
+**What it is.** Each PRU GPIO pad has an output enable. By default the
+output enable of `PR0_PRUx_GPIO<n>` comes from bit n of
+`ICSSM0_PRUx_GPIO_OUT_CTRL` in MSS_CTRL, a register outside the ICSS, so every
+SCL/SDA edge is a store from the PRU over the interconnect to MSS_CTRL. On the
+AM261x, MSS_CTRL `CTRLMMR_ICSSM0_CTRL0` (PRU0) / `CTRLMMR_ICSSM0_CTRL1` (PRU1)
+has a `GPM_BIDI` field, one bit per pin. When the bit of a pin is set, the pad
+takes its output enable from bit n of the IEP `DIGIO_DATA_OUT_EN` register
+instead (the EDIO "data out enable", as on the AM64x PRU_ICSSG, see
+`CTRLMMR_ICSSG0_CTRL0/1` in the AM64x TRM). The IEP is inside the ICSS, so a
+pin change becomes a local store, with less latency than the MSS_CTRL store.
+R30 still holds 0 and R31 still reads the pad, so the open-drain scheme and
+the firmware state machine do not change, only the register address.
+
+**Device support.** Bidi mode is **AM261x only**. The AM263x and AM263Px
+have no `GPM_BIDI` field in MSS_CTRL, so on those devices only mode 0
+(`GPIO_OUT_CTRL`, at MSS_CTRL `0x50D00824`/`0x50D00828` there) can be used.
+
+`ICSS_I2C_USING_GPIO_BIDI_MODE` in
+[firmware/pru_i2c_interface.h](firmware/pru_i2c_interface.h) selects the
+register the firmware writes on every edge. The header is shared, so the
+firmware and the R5F example always use the same mode; rebuild both after
+changing it.
+
+ `ICSS_I2C_USING_GPIO_BIDI_MODE` | Firmware writes                          | R5F setup                                                                 | Devices
+ --------------------------------|------------------------------------------|---------------------------------------------------------------------------|---------
+ 0 (default)                     | MSS_CTRL `ICSSM0_PRUx_GPIO_OUT_CTRL`     | releases the pins in `GPIO_OUT_CTRL`, leaves MSS_CTRL unlocked            | AM261x
+ 1                               | IEP `DIGIO_DATA_OUT_EN`, local to the ICSS | releases the pins in `DIGIO_DATA_OUT_EN`, sets them in `GPM_BIDI` of MSS_CTRL `CTRLMMR_ICSSM0_CTRL0` (PRU0) / `CTRL1` (PRU1), then locks MSS_CTRL again | AM261x only
+
+Both registers use the same polarity (1 = released). In mode 1 the pads of
+the pins set in `GPM_BIDI` take their output enable from the IEP instead of
+`GPIO_OUT_CTRL`, so a pin change is a store inside the ICSS instead of a
+store to MSS_CTRL. The gain per edge has not been measured.
+
+* `GPM_BIDI` keeps its value across a CCS reload or a core reset; only a
+  power cycle clears it. After a run in mode 1, a mode 0 build shows no
+  activity on SCL/SDA and fails with `ADDRESS_ACKNOWLDEGE_FAILED` until the
+  board is power cycled (or the bits are cleared in `CTRLMMR_ICSSM0_CTRLx`).
+* `DIGIO_DATA_OUT_EN` is shared by both PRU cores. A second instance on the
+  other core must not write it without coordinating with the first.
 
 After releasing SCL the firmware waits until SCL reads high, and then restarts
 its tick from that moment. Targets can stretch the clock by any amount up to
@@ -209,14 +273,17 @@ Generic build, load and run steps are not repeated here, see the
 [Getting Started](../../docs/getting_started.md) documents. The project
 specific steps are:
 
-1. **Wire the target.** Connect an I2C target to J1.4 (SCL), J1.3 (SDA) and
-   GND, and power it from 3.3 V. SCL and SDA both need a pull-up resistor
-   (for example 2.2 k to 4.7 k to 3.3 V). The example also enables the
-   internal pull-ups of both pads, but they are weak, use external resistors.
-   The default target is an EEPROM-style device (for example a 24C02)
-   at address 0x50. Change `PRU_I2C_TARGET_ADDR` (and, if needed,
-   `PRU_I2C_TARGET_REG`, `PRU_I2C_TEST_LEN`) in `mcuplus/pru_i2c_example.c`
-   for another device.
+1. **Wire the target.** The default target is the on-board CAT24M01 EEPROM
+   on I2C0 of the AM261x-LP: connect J1.4 (SCL) to J1.9 (I2C0 SCL) and J1.3
+   (SDA) to J1.10 (I2C0 SDA). I2C0 already has pull-ups on the board, so no
+   resistors are needed. Do not use the SoC I2C0 at the same time.
+   For an external target instead, connect it to J1.4 (SCL), J1.3 (SDA) and
+   GND, power it from 3.3 V, and add a pull-up resistor on SCL and SDA (for
+   example 2.2 k to 4.7 k to 3.3 V). The example also enables the internal
+   pull-ups of both pads, but they are weak. Change `PRU_I2C_TARGET_ADDR`,
+   `PRU_I2C_TARGET_REG`, `PRU_I2C_TARGET_REG_LEN` and `PRU_I2C_TEST_LEN` in
+   `mcuplus/pru_i2c_example.c` for another device. The example writes 4 bytes
+   at the target address, so do not point it at data you need.
 2. **Build.** From the repository root (with `DEVICE`, `BUILD_MCUPLUS` and the
    tool paths set in `imports.mak`) run
    `make DEVICE=am261x BUILD_MCUPLUS=y`, or build only this project with
@@ -224,9 +291,21 @@ specific steps are:
    firmware is built first, the R5F build includes the generated
    `pru1_load_bin.h`. The R5F image is
    `mcuplus/am261x-lp/r5fss0-0_nortos/ti-arm-clang/pru_i2c.release.out`
-   (the `.mcelf` boot image is generated next to it). With CCS, import the
-   PRU0/PRU1 firmware projects and the R5F project from `examples/pru_i2c`,
-   build the PRU projects first.
+   (the `.mcelf` boot image is generated next to it).
+
+   **With CCS, the PRU firmware project and the R5F project must be in the
+   same workspace.** The R5F project includes `pru1_load_bin.h` from
+   `${WORKSPACE_LOC}/pru_i2c_am261x-lp_icss_m0_pru1_fw_ti-pru-cgt`, and the
+   PRU project writes that header there in its post-build step. The
+   checked-in copy in `firmware/am261x-lp/` is used by the makefile build
+   only. So:
+   1. Import `firmware/am261x-lp/icss_m0_pru1_fw/ti-pru-cgt` (and `pru0` if
+      you run on PRU0) and `mcuplus/am261x-lp/r5fss0-0_nortos/ti-arm-clang`
+      into one workspace. Keep the default project names, or update the
+      `-I${WORKSPACE_LOC}/...` path of the R5F project.
+   2. Build the PRU project, then the R5F project. CCS does not know the R5F
+      project depends on the PRU project, so after a firmware change build
+      the PRU project again before the R5F project.
 3. **Run on the R5F core** (r5fss0-0) and open the UART0 console (the log
    output of the example goes to UART0, like in the other AM261x examples).
 
@@ -237,8 +316,8 @@ With a responding target:
 ```
 PRU I2C master example started
 PRU core 1, SCL = PR0_PRU1_GPIO18, SDA = PR0_PRU1_GPIO19, target 0x50
-Write 4 bytes at pointer 0x00: response 0x0500 (COMMAND_SUCCESS)
-Write pointer 0x00: response 0x0500 (COMMAND_SUCCESS)
+Write 4 bytes at pointer 0x0400: response 0x0500 (COMMAND_SUCCESS)
+Write pointer 0x0400: response 0x0500 (COMMAND_SUCCESS)
 Read 4 bytes: response 0x0500 (COMMAND_SUCCESS)
   byte 0: wrote 0xA5, read 0xA5
   byte 1: wrote 0xB4, read 0xB4
@@ -280,4 +359,4 @@ was not accepted.
   clock), computed from the IEP settings, not measured with a scope.
 * The example polls the IRQ flag instead of using the PRU interrupt.
 * The example is built for NORTOS on the r5fss0-0 core of the AM261x-LP only.
-* Not yet run on an AM261x-LP, see "Validated HW & SW".
+* On the AM261x-LP, clock stretching was not tested (the EEPROM does not stretch).
