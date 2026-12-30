@@ -41,6 +41,7 @@
 #include "ti_board_config.h"
 #include "ti_board_open_close.h"
 #include <drivers/pruicss.h>
+#include <drivers/soc.h>
 #include <drivers/hw_include/hw_types.h>
 #include <drivers/hw_include/cslr_soc.h>
 
@@ -319,6 +320,12 @@ static int32_t PruI2c_init(void)
      * (1 = output disabled = released). Start with both lines released, so
      * the PRU does not pull the bus low between reset and its setup.
      * SysConfig already sets these bits for pins configured with "rx". */
+    /* GPIO_OUT_CTRL is in MSS_CTRL, which is write-locked: writes to a locked
+     * partition are dropped without an error. The PRU firmware writes this
+     * register on every SCL/SDA edge, so MSS_CTRL is unlocked here and left
+     * unlocked while the PRU runs. Unlocking and locking it again around
+     * every write would cost the PRU two extra MSS_CTRL stores per edge. */
+    SOC_controlModuleUnlockMMR(SOC_DOMAIN_ID_MAIN, MSS_CTRL_PARTITION0);
     reg = HW_RD_REG32(PRU_I2C_OUT_CTRL_REG);
     reg |= (1U << PRU_I2C_SCL_PIN) | (1U << PRU_I2C_SDA_PIN);
     HW_WR_REG32(PRU_I2C_OUT_CTRL_REG, reg);
