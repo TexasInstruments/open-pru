@@ -52,6 +52,8 @@
 #define DONE_MAGIC       0x600D600Du         /* written by gen.asm after the last row */
 
 #define NEV              4096u               /* event slots in the log, 8 bytes each */
+/* NROWS, GAP, REPS and n in every row must each be at least 1: gen.asm counts each loop down with sub
+ * then qbne, so a 0 wraps to 2^32 passes. */
 #define GAP              500u                /* low-time loop count g: low time is 2g + 4 PRU cycles */
 #define NROWS            10u
 #define REPS             100u                /* pulses per row */
@@ -101,6 +103,18 @@ static uint32_t run_us(uint32_t reps)
     return (uint32_t)(cyc / PRU_MHZ) + RUN_MARGIN_US;
 }
 
+/* Stops two cores, in the order given. Both calls are always made. Returns SystemP_SUCCESS only if
+ * both succeed, otherwise the first failure. */
+static int32_t stop_cores(uint8_t first, uint8_t second)
+{
+    int32_t status1;
+    int32_t status2;
+
+    status1 = PRUICSS_disableCore(gPru, first);
+    status2 = PRUICSS_disableCore(gPru, second);
+    return (status1 != SystemP_SUCCESS) ? status1 : status2;
+}
+
 /* Runs one capture.
  *
  * Inputs: tag for the log lines, gen (start the generator, or leave PRU0 stopped for the
@@ -123,8 +137,12 @@ static int32_t one_run(const char *tag, uint32_t gen, uint32_t reps, uint32_t wa
     int32_t status;
     uint32_t n = 0;
 
-    PRUICSS_disableCore(gPru, PRUICSS_PRU0);
-    PRUICSS_disableCore(gPru, PRUICSS_RTU_PRU0);
+    status = stop_cores(PRUICSS_PRU0, PRUICSS_RTU_PRU0);
+    if (status != SystemP_SUCCESS)
+    {
+        edgecap_fail("stopping both cores before the run", status);
+        return SystemP_FAILURE;
+    }
     /* Zero everything the PRUs read or write: go flag 0 (the generator waits for 1), done 0 (not
      * finished), the capture core's status words 1 to 3 (it writes them only when the log fills,
      * so they stay 0 in a normal run; the host counts events from the log, not from them). */
@@ -167,8 +185,11 @@ static int32_t one_run(const char *tag, uint32_t gen, uint32_t reps, uint32_t wa
     }
     if (SH[SH_STATUS] != RUN_MAGIC)
     {
-        PRUICSS_disableCore(gPru, PRUICSS_RTU_PRU0);
-        PRUICSS_disableCore(gPru, PRUICSS_PRU0);
+        status = stop_cores(PRUICSS_RTU_PRU0, PRUICSS_PRU0);
+        if (status != SystemP_SUCCESS)
+        {
+            edgecap_fail("stopping both cores after the capture core did not start", status);
+        }
         edgecap_fail("the capture core on RTU_PRU0 never wrote its RUN marker", SystemP_FAILURE);
         return SystemP_FAILURE;
     }
@@ -190,8 +211,13 @@ static int32_t one_run(const char *tag, uint32_t gen, uint32_t reps, uint32_t wa
         }
         ClockP_usleep(SETTLE_US);
     }
-    PRUICSS_disableCore(gPru, PRUICSS_RTU_PRU0);
-    PRUICSS_disableCore(gPru, PRUICSS_PRU0);
+    /* The log is read straight after this, so both cores must really be stopped. */
+    status = stop_cores(PRUICSS_RTU_PRU0, PRUICSS_PRU0);
+    if (status != SystemP_SUCCESS)
+    {
+        edgecap_fail("stopping both cores at the end of the run", status);
+        return SystemP_FAILURE;
+    }
     while (n < NEV && (EV[2u * n] != 0u || EV[2u * n + 1u] != 0u))
     {
         n++;

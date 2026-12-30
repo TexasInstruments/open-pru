@@ -16,6 +16,8 @@
 ;             [2] done magic 0x600D600D, written here when finished
 ;             [3] gap loops g
 ;             rows from 0x10010, 8 bytes each: (n, repetitions)
+;             Rows, n, g and the repetitions must each be at least 1: their loops
+;             are sub then qbne, so a 0 wraps to 2^32 passes. The host writes no 0.
 ;
 ;   Pulse model (PEAK cycles, every PRU instruction below is 1 cycle):
 ;             high  = 2n + 2   (set, mov, n x (sub + qbne), then clr takes effect)
