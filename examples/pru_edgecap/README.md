@@ -73,8 +73,9 @@ Not measured: pad voltage and rise time, repeat rates above one pulse per
 
 ## Timing notes
 
-- `K` in `cap.asm` (8 cycles per edge handler) was set by measurement, not by
-  counting instructions. A different store sequence needs `K` measured again.
+- `K` in `cap.asm` (8 cycles per edge handler) was set by measurement. Counting
+  cycles gives the same 8: six instructions at one cycle each, plus 2 more for
+  the 8-byte `sbbo`. A different store sequence needs `K` checked again.
 - The falling handler has one more instruction (`qba CAP_LOW_POLL`) and adds `K+1`.
   With `K` in both, periods read 1 cycle short.
 - The stamp is a software count. If the R5F reads PRU shared RAM during a

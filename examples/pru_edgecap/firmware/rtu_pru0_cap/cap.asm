@@ -24,6 +24,8 @@
 ;     poll loop        2 cycles per pass (add, qbbc/qbbs)
 ;     rising handler   mov, ldi, sbbo (8 bytes), add, qbeq, add        K = 8, set by measurement
 ;     falling handler  the same six instructions plus qba CAP_LOW_POLL           K+1 = 9, set by measurement
+;     Counting cycles gives the same 8 and 9: one per instruction, plus 2 more for the
+;     8-byte sbbo.
 ;     smallest pulse logged: 10 cycles (handler 8 plus one poll); shorter pulses
 ;     are caught but log as 10 cycles.
 ;
