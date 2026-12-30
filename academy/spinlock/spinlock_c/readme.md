@@ -47,7 +47,7 @@ The LaunchPad does not route PRU1 GPO4 to a header, so its PRU1 build passes
 
 ## Usage notes
 
-Measured on LP-AM243 (ICSSG0 PRU0 and PRU1):
+Measured on LP-AM243 (ICSSG0):
 
 - The lock is not fair. A core that tries to re-acquire straight after releasing wins
   every time, because the other core's retry loop is longer than that gap. In a test
@@ -58,6 +58,10 @@ Measured on LP-AM243 (ICSSG0 PRU0 and PRU1):
   recursively.
 - An acquire is one attempt. Waiting for the lock has no upper bound: it lasts as long
   as the other core holds it, so keep critical sections short.
+- The hardware does not check the owner on release: an `XOUT` from another core frees
+  the lock. Call `spinlock_release()` only from the core that holds the lock.
+- Disabling or resetting a core does not free a lock it holds. Other cores wait until
+  that core runs again and releases it, or another core releases it.
 
 ## Supported Combinations
 
