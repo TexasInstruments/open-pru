@@ -48,6 +48,10 @@
     .asg   r26.b1, qpos_update      ; 2-> QPOS--, 1-> QPOS++, 0-> no change
     .asg   r27,    QPOS             ; Position counter
     .asg   r28,    DMEM0            ; Data memory pointer
+    .asg   r2.b0,  z_locked         ; Z_PULSE_ENABLE: 1 once the first index marker transition is locked
+    .asg   r2.b1,  z_marker_fwd     ; Z_PULSE_ENABLE: locked marker transition (+0xF0 LUT offset) seen when moving forward
+    .asg   r2.b2,  z_marker_rev     ; Z_PULSE_ENABLE: same physical transition traversed in reverse (nibble-swapped)
+    .asg   r2.b3,  z_real_edge      ; Z_PULSE_ENABLE: nonzero if A or B (not just Z) changed on this pass
 
 ; Define cur_sample based on core type
     .if $isdefed("RTU_PRU0") | $isdefed("RTU_PRU1")
@@ -90,6 +94,10 @@ WRITE_PTR_OFFSET    .set    0x0
 PHASE_ERR_CNT_OFFSET .set   0x34
 LAST_DIR_OFFSET     .set    0x64
 PULSE_LOSS_OFFSET   .set    0x7C
+Z_LATCH_OFFSET      .set    0x94
+Z_CNT_OFFSET        .set    0x4C
+PCEF_OFFSET         .set    0xC4
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; PRU0 Configuration (GPIs 8-15)
@@ -106,6 +114,10 @@ WRITE_PTR_OFFSET    .set    0x4
 PHASE_ERR_CNT_OFFSET .set   0x38
 LAST_DIR_OFFSET     .set    0x68
 PULSE_LOSS_OFFSET   .set    0x80
+Z_LATCH_OFFSET      .set    0x98
+Z_CNT_OFFSET        .set    0x50
+PCEF_OFFSET         .set    0xC8
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; TX_PRU0 Configuration (GPIs 16-19)
@@ -122,6 +134,10 @@ WRITE_PTR_OFFSET    .set    0x8
 PHASE_ERR_CNT_OFFSET .set   0x3C
 LAST_DIR_OFFSET     .set    0x6C
 PULSE_LOSS_OFFSET   .set    0x84
+Z_LATCH_OFFSET      .set    0x9C
+Z_CNT_OFFSET        .set    0x54
+PCEF_OFFSET         .set    0xCC
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; RTU_PRU1 Configuration (GPIs 0-7)
@@ -138,6 +154,10 @@ WRITE_PTR_OFFSET    .set    0xC
 PHASE_ERR_CNT_OFFSET .set   0x40
 LAST_DIR_OFFSET     .set    0x70
 PULSE_LOSS_OFFSET   .set    0x88
+Z_LATCH_OFFSET      .set    0xA0
+Z_CNT_OFFSET        .set    0x58
+PCEF_OFFSET         .set    0xD0
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; PRU1 Configuration (GPIs 8-15)
@@ -145,15 +165,23 @@ PULSE_LOSS_OFFSET   .set    0x88
 DMEM0_BASE          .set    0x3000
 DMEM1               .set    C24
 intr_mask           .set    0x24    ; PRU INTC EVENT 20
-A_SIGNAL_GPI        .set    (0xB) - 8  ;  
-B_SIGNAL_GPI        .set    (0xC) - 8  ;  
-Z_SIGNAL_GPI        .set    (0x2)      ;
-A_B_Z_GPI_mask      .set    0x5C    ; Byte level mask for GPI11,12 (0b0101_1100)
+A_SIGNAL_GPI        .set    (0xB) - 8  ;
+B_SIGNAL_GPI        .set    (0xC) - 8  ;
+; Z = GPI13 (byte1 bit 5), used only when Z_PULSE_ENABLE = 1. In that mode the
+; host does not load TX_PRU1 firmware (see pru_eqep_example.c), so GPI13 is free.
+; When Z_PULSE_ENABLE = 0 the poll loop masks with A_B_ONLY_mask (A/B bits only,
+; main.asm), so this Z bit is never sampled and GPI13 stays TX_PRU1's A signal, so no pin conflict.
+Z_SIGNAL_GPI        .set    (0xD) - 8  ;
+A_B_Z_GPI_mask      .set    0x38    ; A(GPI11,bit3) | B(GPI12,bit4) | Z(GPI13,bit5) = 0b0011_1000
 CH_POS_OFFSET       .set    0x2C
 WRITE_PTR_OFFSET    .set    0x10
 PHASE_ERR_CNT_OFFSET .set   0x44
 LAST_DIR_OFFSET     .set    0x74
 PULSE_LOSS_OFFSET   .set    0x8C
+Z_LATCH_OFFSET      .set    0xA4
+Z_CNT_OFFSET        .set    0x5C
+PCEF_OFFSET         .set    0xD4
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ; TX_PRU1 Configuration (GPIs 16-19)
@@ -171,20 +199,23 @@ WRITE_PTR_OFFSET    .set    0x14
 PHASE_ERR_CNT_OFFSET .set   0x48
 LAST_DIR_OFFSET     .set    0x78
 PULSE_LOSS_OFFSET   .set    0x90
+Z_LATCH_OFFSET      .set    0xA8
+Z_CNT_OFFSET        .set    0x60
+PCEF_OFFSET         .set    0xD8
+A_B_ONLY_mask       .set    (1 << A_SIGNAL_GPI) | (1 << B_SIGNAL_GPI)   ; A/B bits only (no Z)
     .endif
 
 ;--------------------------------------------------------------------------;
 ; GPI Byte Selection Guide:
-; GPIs 0-7:   Use r31.b0  (RTU_PRU0, RTU_PRU1)
-; GPIs 8-15:  Use r31.b1  (PRU0, PRU1)
-; GPIs 16-19: Use r31.b2  (TX_PRU0, TX_PRU1)
+; GPIs 0-7:   Use r31.b0  (RTU_PRU0, PRU0, TX_PRU0, RTU_PRU1)
+; GPIs 8-15:  Use r31.b1  (PRU1, TX_PRU1)
+; No core uses r31.b2 in this example.
 ;
 ; Note: GPI numbers are adjusted to byte-level (0-7) for each byte:
 ; - For GPIs 8-15:  Subtract 8  from GPI number
-; - For GPIs 16-19: Subtract 16 from GPI number
 ;
 ; Register Usage Notes:
 ; r17.b0 (curr_gpi_sample): Stores masked GPI state
 ; r17.b1 (A_B_Z_edge): Edge detection for signals
-; r31.b0/b1/b2 (cur_sample): Raw GPI input - byte selection based on GPI numbers
+; r31.b0/b1 (cur_sample): Raw GPI input - byte selection based on GPI numbers
 ;--------------------------------------------------------------------------;

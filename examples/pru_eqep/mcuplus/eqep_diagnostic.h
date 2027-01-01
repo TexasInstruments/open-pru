@@ -154,6 +154,19 @@ typedef struct ABZ_Config_s {
     uint32_t pulse_loss_count;
     uint32_t pulse_loss_count_last_seen;
     uint32_t pulse_loss_flag;
+
+    /* Z (index) pulse fields: latched QPOS at marker, marker event count,
+       and PCEF (expected-count-error counter, PRU-write-only / R5F-read-only,
+       same single-owner pattern as phase_err and pulse_loss counters) */
+    uint32_t *z_latch_base;
+    uint32_t *z_cnt_base;
+    uint32_t *pcef_base;
+    uint32_t z_latch;
+    uint32_t z_event_count;
+    uint32_t z_cnt_last_seen;
+    uint32_t pcef_count;
+    uint32_t pcef_count_last_seen;
+    uint32_t pcef_flag;
 } ABZ_Config;
 
 
