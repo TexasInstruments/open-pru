@@ -85,15 +85,23 @@ SECTIONS {
 	.text:_c_int00*	>  0x0, PAGE 0
 
 	.text		>  RTU_IMEM, PAGE 0
-	.stack		>  RTU0_DMEM_0, PAGE 1
-	.bss		>  RTU0_DMEM_0, PAGE 1
-	.cio		>  RTU0_DMEM_0, PAGE 1
-	.data		>  RTU0_DMEM_0, PAGE 1
-	.switch		>  RTU0_DMEM_0, PAGE 1
-	.sysmem		>  RTU0_DMEM_0, PAGE 1
-	.cinit		>  RTU0_DMEM_0, PAGE 1
-	.rodata		>  RTU0_DMEM_0, PAGE 1
-	.rofardata	>  RTU0_DMEM_0, PAGE 1
-	.farbss		>  RTU0_DMEM_0, PAGE 1
-	.fardata	>  RTU0_DMEM_0, PAGE 1
+	/* Place all data RAM sections in a single GROUP at the start of this core's
+	 * data RAM partition. Setting fill = 0 includes uninitialized sections in
+	 * the hexpru data array (<prefix>_1), ensuring the array always exists, starts
+	 * at the partition base, and automatically zero-initializes .stack and .bss.
+	 */
+	GROUP (DATA_RAM) > RTU0_DMEM_0, PAGE 1
+	{
+		.stack : fill = 0
+		.bss : fill = 0
+		.cio : fill = 0
+		.data
+		.switch
+		.sysmem : fill = 0
+		.cinit
+		.rodata
+		.rofardata
+		.farbss : fill = 0
+		.fardata
+	}
 }

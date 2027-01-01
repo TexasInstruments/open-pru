@@ -9,6 +9,29 @@ For training on how to customize the linker.cmd file for your project, refer to
 your processor's PRU Academy > Getting Started Labs > Lab 2: How to Write PRU
 Firmware.
 
+## Loading C firmware from an MCU+ core
+
+`hexpru --array` (`pru_rules.mak`) writes `<prefix>_0` (code, PAGE 0) and
+`<prefix>_1` (data RAM, PAGE 1). These files put every data RAM section in one
+`GROUP` at the start of the core's data RAM partition and give the
+uninitialised ones `fill = 0`. So `<prefix>_1` always exists, starts at the
+partition start and also zeroes `.stack` and `.bss`:
+
+| Core | `<prefix>_1` starts at |
+| ---- | ---------------------- |
+| PRU0, PRU1 | offset 0x0 of the core's own data RAM |
+| RTU_PRU0, RTU_PRU1 (ICSSG) | offset 0x1000 of the slice's data RAM |
+| TX_PRU0, TX_PRU1 (ICSSG) | offset 0x1800 of the slice's data RAM |
+
+Load both arrays as in step 3 of the MCU+ SDK guide "Programmatically Loading PRU C
+Applications from R5F Core" (see `examples/empty_c`: it writes the data array at the
+table offset above). Use `PRUICSS_IRAM_RTU_PRU(slice)`, `PRUICSS_IRAM_TX_PRU(slice)` and
+`PRUICSS_DATARAM(slice)` with a slice of 0 or 1, not the core number. `PRUICSS_loadFirmware()` alone writes
+only the code, and the program then reads every initialised global as zero.
+
+Keep the GROUP first in the partition if you edit these files. Data placed in
+shared RAM (PAGE 2, `<prefix>_2`) is not covered.
+
 ## Common modifications
 
 The Linux RPMsg echo examples under `examples/rpmsg_echo_linux/firmware/`
