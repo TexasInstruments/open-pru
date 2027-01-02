@@ -65,7 +65,7 @@ PULSE_LOSS_DETECTION   .set    0
 ; every later revolution QPOS is reset on that same physical transition (0 forward,
 ; QPOSMAX reverse) while Z is in the window. At each marker QPOS is latched to
 ; Z_LATCH and the PRU-owned counter Z_CNT is incremented (the host only reads and
-; diffs it); PCEF (sticky) is set if the latched QPOS is not the expected count.
+; diffs it); the PCEF counter is incremented if the latched QPOS is not the expected count.
 ; Z-only edges are timestamped but write no ring entry and never touch QPOS /
 ; LAST_DIR / phase error count. When 0 (default) Z is masked out of the change
 ; detect, so Z edges never wake the loop. Cannot be combined with
