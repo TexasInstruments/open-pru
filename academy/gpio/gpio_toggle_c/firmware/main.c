@@ -69,9 +69,10 @@ volatile register uint32_t __R31;
  *     folds the constant mask 0x10 into the xor, so nothing is read
  *     from memory in the loop.
  *
- *     At a 200 MHz PRU clock (5 ns per cycle), 100,000,000 cycles is
- *     0.5 s, so the GPO pin stays high for 0.5 s and low for 0.5 s
- *     (1 Hz square wave, ~50% duty cycle).
+ *     The GPO pin stays high for 100,000,002 cycles and low for
+ *     100,000,002 cycles (~50% duty cycle), so each level lasts
+ *     100,000,002 / (PRU clock) seconds. For example, at 200 MHz that is
+ *     0.5 s (1 Hz square wave) and at 250 MHz it is 0.4 s (1.25 Hz).
  *
  *     The delay is a build-time constant, so this is also the worst
  *     case.
