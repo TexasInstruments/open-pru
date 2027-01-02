@@ -125,7 +125,7 @@
 #define CH4_PULSE_LOSS_OFFSET 0x8C
 #define CH5_PULSE_LOSS_OFFSET 0x90
 
-/* Define Z pulse offsets for each channel (Z_LATCH u32, Z_CNT u32, PCEF u8), used only when the test is enabled */
+/* Define Z pulse offsets for each channel (Z_LATCH u32, Z_CNT u32, PCEF u32), used only when the test is enabled */
 #define CH0_Z_LATCH_OFFSET 0x94
 #define CH1_Z_LATCH_OFFSET 0x98
 #define CH2_Z_LATCH_OFFSET 0x9C

@@ -327,10 +327,20 @@ Console output with `TEST_Z_PULSE`:
 - **Simulator (PRU0 core, Z active-high, `Z_PULSE_ENABLE` = 1):** locked-marker functional cases passed (marker, mirror, PCEF, phase-error and skew cases, both polarities, first-marker combinations).
 - **Build:** all six cores assemble cleanly with Z off, with Z on active-low and with Z on active-high. The pulse-loss guard (`.emsg`) aborts the build as intended when both switches are set (clpru, simulator work).
 - **Timestamp behaviour of Z-only wakeups:** Z-only wakeups do keep accumulating `time_stamp`; every wakeup (Z-only or A/B) loses ~9 cycles between the CYCLCNT read and the clear, so an interval containing a Z pulse is ~18 cycles short (simulator, LP-AM243 CTRL timing). Not verified on hardware.
+- **Simulator cycle cost (Z on), poll-to-poll** over all four A/B transitions in both directions, with and without ring wrap (6-cycle CTRL read per LP-AM243):
+
+  | Path, poll to poll | Forward | Reverse |
+  |---|---|---|
+  | Normal edge | 51-53 | 53-55 |
+  | First marker | 71-73 | 70-72 |
+  | Later marker, count correct | 63-65 | 63-65 |
+  | Later marker, PCEF incremented | 70-72 | 69-71 |
+
+  All paths add +2 cycles on a ring-buffer wrap. Z off: 48/49 fwd/rev; Z-only wakeup 29. **Worst case 75 cycles** (first marker, edge ending with A and B both high, on the ring-wrap edge) — the whole 75-cycle budget at 4 MHz / 300 MHz; a PCEF marker reaches 74. **No margin left at 4 MHz with Z enabled.**
 
 **Not verified:**
 
-- Cycle cost of the marker paths with the new `Z_CNT` counter, measured poll-to-poll in the simulator (6-cycle CTRL register read per LP-AM243): normal edge 48/49 cycles (fwd/rev) with Z off, 52/53 with Z on (+4 confirmed), Z-only wakeup 29, first marker 72, later marker with PCEF set 68/63. **Worst case is 72 cycles (first marker), leaving only 3 cycles of the 75-cycle budget at 4 MHz / 300 MHz.** Back-to-back edges were not measured.
+- Back-to-back edges were not measured (the cycle costs above are poll-to-poll, not edge-to-edge).
 - Edge rates with Z enabled.
 - Z held inside the marker window for several quadrature cycles. A Z level held in the window makes every recurrence of the locked transition a marker, so it gives one marker per 4 edges, not one per revolution.
 - Forward-first lock and `Z_ACTIVE_LOW` = 0 on hardware.
@@ -343,7 +353,7 @@ Console output with `TEST_Z_PULSE`:
 - (b) The marker is evaluated on the Z level at the moment of the A/B edge. If Z is skewed enough relative to the A/B edge to miss the locked transition, that revolution's marker can be missed. This is a hardware/design limitation and has not been characterised. See also (g) for the gated-Z case of this.
 - (c) PCEF is not evaluated on the first marker after boot.
 - (d) The first marker after reset locks whichever transition occurs first inside the Z window, so the physical zero position depends on the direction and transition at that moment. This matches eQEP first-index-marker behaviour.
-- (e) Per-edge cycle cost with Z enabled is +4 cycles on normal edges (52/53 vs 48/49, simulator; worst case 72 on first marker — see "Not verified").
+- (e) With Z enabled, normal edges cost ~+4 cycles vs Z off (51-53/53-55 vs 48/49, simulator); worst case 75 cycles (first marker ending with A/B = 11 on a ring-wrap edge) — no margin left at 4 MHz / 300 MHz (cycle-cost table in "Validation status").
 - (f) Z held inside the marker window for several quadrature cycles produces one marker per 4 edges (see "Not verified").
 - (g) **Gated index pulses are only partially supported.** The marker decision samples the Z level at the instant of the A/B edge, so the locked transition is only detected when Z is high at that exact edge. With a *gated* Z (high only while the shaft is inside one A/B state — rises with the edge into the index state, falls with the edge out of it), the firmware locks the entry edge; on the reverse crossing of that same physical edge Z is already low, so the marker is missed. In simulation, forward markers were counted but reverse markers were not: `Z_CNT`/`Z_LATCH` unchanged while `QPOS` still wrapped correctly. **This locked-marker method is therefore only fully applicable to ungated Z pulses** (Z high across a wide window around the index, so both directions cross the locked edge while Z is high). With a gated Z, reverse revolutions go unchecked (no marker, no PCEF).
 
